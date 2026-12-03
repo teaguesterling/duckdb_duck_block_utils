@@ -528,7 +528,9 @@ struct DuckBlockVocabulary {
 	//               element types quackie_stack af09737 emits them on: code tool_result,
 	//               blockquote compaction, list skills and parameters, paragraph thinking,
 	//               system_prompt and harness_error. Additive: a consumer that never heard
-	//               of a role reads the element type it already knows.
+	//               of a role reads the element type it already knows. ATTR_CLASS is
+	//               declared too: the attribute key was in use but had no constant, and
+	//               ROLE_CLASS now shares its value.
 	//               PREDICATE_REVISION unchanged: no predicate reads a role.
 	//
 	// The rule above is what will be followed from here.
@@ -750,6 +752,11 @@ struct DuckBlockVocabulary {
 	// spec). Five element types are documented as carrying it -- div, section, figure,
 	// span, note.
 	static constexpr const char *ATTR_ID = "id";
+	// The source's class list, as one space-separated string: HTML `class`, Pandoc's
+	// Attr classes. Documented on div, section and span. Declared in 1.6 because the
+	// role ROLE_CLASS has the same value, and a bare "class" in src/ could no longer
+	// say which of the two it meant.
+	static constexpr const char *ATTR_CLASS = "class";
 	// What the SOURCE called this thing, which is a different question from how to
 	// address it. mediawiki's `<ref name="a">` supplies one; docx, odt, latex and rst do
 	// not. Kept because pandoc DISCARDS it, and without it a consumer cannot join a reuse
