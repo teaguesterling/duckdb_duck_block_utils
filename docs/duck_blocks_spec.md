@@ -373,8 +373,8 @@ depth serves all of them, and the domain word goes in an attribute.
 | `group` | the second level: a CI job, a test class | `scope` |
 | `unit` | the third level: a CI step, a test method | `group` |
 | `subunit` | the fourth level, where the source has one | `unit` |
-| `file` | the referenced source file, for a log with no hierarchy (most build and lint output) | document root |
-| `event` | one log event: a diagnostic, a failure, a test result | the deepest section above it: `subunit`, `unit`, `group`, `scope` or `file` |
+| `ref_file` | the source file a log refers to, for a log with no hierarchy (most build and lint output). Named `ref_file`, not `file`, because the log is ABOUT that file; it is not the file being read | document root |
+| `event` | one log event: a diagnostic, a failure, a test result | the deepest section above it: `subunit`, `unit`, `group`, `scope` or `ref_file` |
 
 **Why the names are generic.** Every role family shares one role list, so one word
 cannot mean two things. A domain word such as `step` means a CI step to one reader and

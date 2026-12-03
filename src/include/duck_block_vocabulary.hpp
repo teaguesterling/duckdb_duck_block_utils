@@ -502,13 +502,17 @@ struct DuckBlockVocabulary {
 	//               (quackie_stack's reader, src/chatlog_macros.cpp at af09737): startup,
 	//               turn, model_response, injected_run, tool_call, tool_result_late. Log
 	//               hierarchy (duck_hunt's read_duck_hunt_blocks design, Teague 2026-12-02):
-	//               scope, group, unit, subunit, file, event -- generic on purpose, because
+	//               scope, group, unit, subunit, ref_file, event -- generic on purpose, because
 	//               the domain words (step, run, error) collide across the two families.
 	//               Additive: a consumer that never heard of them reads a `section` with an
 	//               unknown role. Roles that reader puts on NON-section rows (tool_result on
 	//               code, compaction on blockquote, skills and parameters on list, thinking,
 	//               system_prompt and harness_error on paragraph) are NOT declared here.
 	//               PREDICATE_REVISION unchanged: no predicate reads a role.
+	//               The log role for a referenced source file was drafted as `file` and
+	//               renamed `ref_file` before 1.5 was published (Teague, 2026-12-03,
+	//               "ref_file (Recommended)"): the log is ABOUT that file, and 1.6's
+	//               `metadata` role `source_file` names the file being read.
 	//
 	// The rule above is what will be followed from here.
 	static constexpr const char *SPEC_VERSION = "1.5";
@@ -831,7 +835,7 @@ struct DuckBlockVocabulary {
 	static constexpr const char *ROLE_GROUP = "group";
 	static constexpr const char *ROLE_UNIT = "unit";
 	static constexpr const char *ROLE_SUBUNIT = "subunit";
-	static constexpr const char *ROLE_FILE = "file";
+	static constexpr const char *ROLE_REF_FILE = "ref_file";
 	static constexpr const char *ROLE_EVENT = "event";
 };
 

@@ -25,7 +25,7 @@ SELECT count(*), bool_and(duck_blocks_validate([
    'attributes':MAP{},'element_order':1}::duck_block
 ]).valid)
 FROM unnest(['startup','turn','model_response','injected_run','tool_call','tool_result_late',
-             'scope','group','unit','subunit','file','event']) t(r);
+             'scope','group','unit','subunit','ref_file','event']) t(r);
 ----
 12	true
 
