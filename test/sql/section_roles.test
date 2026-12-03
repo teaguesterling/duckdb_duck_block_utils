@@ -8,11 +8,12 @@ require duck_block_utils
 # (spec, "Adding a role is the spec owner's call"). The bump is the signal a
 # consumer's drift check can see: role values are not exposed through SQL and
 # duck_blocks_lint does not check them, so the version is the only measurable
-# change. If this reads 1.4, the roles below are not official in this build.
+# change. If this reads 1.4, the roles below are not official in this build
+# (1.6 is a superset: it keeps every 1.5 role).
 query I
 SELECT duck_block_spec_version();
 ----
-1.5
+1.6
 
 # Every new role is legal on a content-free `section` row with a child. NOTE: this passes on 1.4 too,
 # because no validator checks role values; it pins that the new roles stay

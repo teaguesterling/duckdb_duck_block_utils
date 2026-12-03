@@ -514,8 +514,25 @@ struct DuckBlockVocabulary {
 	//               "ref_file (Recommended)"): the log is ABOUT that file, and 1.6's
 	//               `metadata` role `source_file` names the file being read.
 	//
+	//   1.5 -> 1.6  ROLES ON ANY ELEMENT TYPE. attributes['role'] may sit on any element
+	//               type; each role is declared for the element type(s) it is valid on,
+	//               and the spec's "Roles on any element type" table lists every declared
+	//               pair. No role means the attribute is absent: there is no role `none`.
+	//               Declared: source code (sitting_duck ast_to_blocks; Teague 2026-12-03,
+	//               the definition_kind cut) -- heading function/class/variable/module/type,
+	//               code body, metadata source_file. Token roles on span (sitting_duck D3,
+	//               design-ast-blocks-fine decisions.md) -- comment, keyword, string,
+	//               number, constant, name.definition, name.parameter, name, type.ref,
+	//               operator, punctuation -- and definition roles on span: function, class,
+	//               variable, module, type. The chat-log roles 1.5 left informal, on the
+	//               element types quackie_stack af09737 emits them on: code tool_result,
+	//               blockquote compaction, list skills and parameters, paragraph thinking,
+	//               system_prompt and harness_error. Additive: a consumer that never heard
+	//               of a role reads the element type it already knows.
+	//               PREDICATE_REVISION unchanged: no predicate reads a role.
+	//
 	// The rule above is what will be followed from here.
-	static constexpr const char *SPEC_VERSION = "1.5";
+	static constexpr const char *SPEC_VERSION = "1.6";
 	// The last number of the internal 6.x line that 1.2 replaces. A consumer check
 	// that reads MAJOR from SPEC_VERSION treats this line's major as equivalent to
 	// the current one for the one release it takes to re-vendor. Removed at 2.0.
@@ -837,6 +854,39 @@ struct DuckBlockVocabulary {
 	static constexpr const char *ROLE_SUBUNIT = "subunit";
 	static constexpr const char *ROLE_REF_FILE = "ref_file";
 	static constexpr const char *ROLE_EVENT = "event";
+
+	// Roles on other element types (1.6). See the spec, "Roles on any element type".
+	// A role is declared per element type; the same word on two types means one thing.
+	// Source code -- `heading`, and `span` for a span that contains a whole definition.
+	static constexpr const char *ROLE_FUNCTION = "function";
+	static constexpr const char *ROLE_CLASS = "class";
+	static constexpr const char *ROLE_VARIABLE = "variable";
+	static constexpr const char *ROLE_MODULE = "module";
+	static constexpr const char *ROLE_TYPE = "type";
+	// Source code -- `code` and `metadata`.
+	static constexpr const char *ROLE_BODY = "body";
+	static constexpr const char *ROLE_SOURCE_FILE = "source_file";
+	// Source code -- token roles on `span`. `type.ref` is not ROLE_TYPE: a type written
+	// in a reference position, so that the definition role `type` stays unambiguous.
+	static constexpr const char *ROLE_COMMENT = "comment";
+	static constexpr const char *ROLE_KEYWORD = "keyword";
+	static constexpr const char *ROLE_STRING = "string";
+	static constexpr const char *ROLE_NUMBER = "number";
+	static constexpr const char *ROLE_CONSTANT = "constant";
+	static constexpr const char *ROLE_NAME_DEFINITION = "name.definition";
+	static constexpr const char *ROLE_NAME_PARAMETER = "name.parameter";
+	static constexpr const char *ROLE_NAME = "name";
+	static constexpr const char *ROLE_TYPE_REF = "type.ref";
+	static constexpr const char *ROLE_OPERATOR = "operator";
+	static constexpr const char *ROLE_PUNCTUATION = "punctuation";
+	// Chat log on non-section rows: `code`, `list`, `blockquote`, `paragraph`.
+	static constexpr const char *ROLE_TOOL_RESULT = "tool_result";
+	static constexpr const char *ROLE_PARAMETERS = "parameters";
+	static constexpr const char *ROLE_SKILLS = "skills";
+	static constexpr const char *ROLE_COMPACTION = "compaction";
+	static constexpr const char *ROLE_THINKING = "thinking";
+	static constexpr const char *ROLE_SYSTEM_PROMPT = "system_prompt";
+	static constexpr const char *ROLE_HARNESS_ERROR = "harness_error";
 };
 
 } // namespace duckdb
