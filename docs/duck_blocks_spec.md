@@ -319,7 +319,9 @@ These are three different statements and should not be used interchangeably:
 - **`section`** — a container that *means* something structurally. Which kind lives in
   `attributes['role']`: `section`, `article`, `aside`, `nav`, `header`, `footer`,
   `main`. One type plus a role attribute, following `heading`+`heading_level` rather
-  than minting a type per variant.
+  than minting a type per variant. Spec 1.5 adds two more role families, for
+  documents that are records rather than prose: chat logs and tool logs. See
+  "Section roles for record streams" below.
 - **`generic`** — "this is structurally valid but its type is not in this vocabulary."
   The original name is preserved in `attributes['source_type']` and the verbatim
   source in `content`. It is a **backstop against silent loss**, not a mapping: a
@@ -330,6 +332,54 @@ These are three different statements and should not be used interchangeably:
   For an **open** one where most elements are presentational (HTML tags, RTF control
   words), emitting `generic` for everything unrecognised floods the output and buries
   real gaps — there, scope it to constructs that carry document meaning.
+
+### Section roles for record streams (1.5)
+
+Some sources are not prose: a chat-session log, a CI log, a test report. Their
+structure is a tree of records. Spec 1.5 declares two role families for that tree. Every
+row is `element_type='section'` with `attributes['role']`, exactly like `article` or
+`aside`. Two rules hold for every record-stream role:
+
+- **`level` is tree depth only.** A role says what a node IS. It never says how deep
+  it is, and its depth never says what it is.
+- **The roles are additive.** A consumer that has never seen them reads a `section`
+  with an unknown role, which it must already tolerate.
+
+**Chat-log roles.** One family for one human-and-model session log, as the
+quackie_stack chat-log reader emits it (`src/chatlog_macros.cpp` at `af09737`).
+
+| role | one node is | parent |
+|---|---|---|
+| `startup` | the events before the first human input | document root |
+| `turn` | one human input and everything up to the next human input | document root |
+| `model_response` | the model's response to the turn's human input | `turn` |
+| `injected_run` | the work that a non-human input starts: a peer message, a task notification | `turn`, or the document root before the first turn |
+| `tool_call` | one tool invocation, with a `heading` child that names the tool | the section that made the call |
+| `tool_result_late` | a tool result that arrived after the section holding its call had closed | the section where the result arrived |
+
+The reader also puts `role` on rows that are not sections: `tool_result` on `code`,
+`compaction` on `blockquote`, `skills` on `list`, and `thinking`, `system_prompt` and
+`harness_error` on `paragraph`. Roles on those element types are not declared by
+this spec. They stay informal, like `parameters` on a definition `list`.
+
+**Log-hierarchy roles.** One family for any log with a nested run structure: CI,
+tests, builds, lint, cloud and cluster logs. The names are generic on purpose. CI says
+workflow, job and step; a test runner says suite, class and method. One role per
+depth serves all of them, and the domain word goes in an attribute.
+
+| role | one node is | parent |
+|---|---|---|
+| `scope` | the outermost run unit: a CI workflow, a test suite | document root |
+| `group` | the second level: a CI job, a test class | `scope` |
+| `unit` | the third level: a CI step, a test method | `group` |
+| `subunit` | the fourth level, where the source has one | `unit` |
+| `file` | the referenced source file, for a log with no hierarchy (most build and lint output) | document root |
+| `event` | one log event: a diagnostic, a failure, a test result | the deepest section above it: `subunit`, `unit`, `group`, `scope` or `file` |
+
+**Why the names are generic.** Every role family shares one role list, so one word
+cannot mean two things. A domain word such as `step` means a CI step to one reader and
+a model response to another. Generic names mean the log family never needs a
+per-domain patch such as `ci_step`.
 
 ### `page_break` is physical, not semantic
 
@@ -542,7 +592,7 @@ Proposed by Teague; the reasoning is this document's own, four sections up: *"On
 plus a role attribute, following `heading`+`heading_level` rather than minting a type
 per variant."* `frontmatter` as its own `element_type` is precisely minting a type per
 variant, and `role` is already the general discriminator here — `section` uses it for
-seven sectioning kinds, `list_item` for `term`/`definition`.
+its sectioning kinds, `list_item` for `term`/`definition`.
 
 It is **additive**: `metadata` stays declared, so a consumer that has never heard of
 `frontmatter` reads the block correctly today and the role is refinement it may ignore.

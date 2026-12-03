@@ -497,8 +497,21 @@ struct DuckBlockVocabulary {
 	//               is an ordinary container block, so IsBody() says true for it exactly
 	//               as it does for `div`, and duck_blocks_body walks through it.
 	//
+	//   1.4 -> 1.5  SECTION ROLES FOR RECORD STREAMS. Twelve `section` role values in two
+	//               families, so readers of logs stop minting private ones. Chat log
+	//               (quackie_stack's reader, src/chatlog_macros.cpp at af09737): startup,
+	//               turn, model_response, injected_run, tool_call, tool_result_late. Log
+	//               hierarchy (duck_hunt's read_duck_hunt_blocks design, Teague 2026-12-02):
+	//               scope, group, unit, subunit, file, event -- generic on purpose, because
+	//               the domain words (step, run, error) collide across the two families.
+	//               Additive: a consumer that never heard of them reads a `section` with an
+	//               unknown role. Roles that reader puts on NON-section rows (tool_result on
+	//               code, compaction on blockquote, skills and parameters on list, thinking,
+	//               system_prompt and harness_error on paragraph) are NOT declared here.
+	//               PREDICATE_REVISION unchanged: no predicate reads a role.
+	//
 	// The rule above is what will be followed from here.
-	static constexpr const char *SPEC_VERSION = "1.4";
+	static constexpr const char *SPEC_VERSION = "1.5";
 	// The last number of the internal 6.x line that 1.2 replaces. A consumer check
 	// that reads MAJOR from SPEC_VERSION treats this line's major as equivalent to
 	// the current one for the one release it takes to re-vendor. Removed at 2.0.
@@ -804,6 +817,22 @@ struct DuckBlockVocabulary {
 	static constexpr const char *ROLE_FOOTER = "footer";
 	static constexpr const char *ROLE_MAIN = "main";
 	static constexpr const char *ROLE_PAGE = "page";
+
+	// `section` -- record streams (1.5). See the spec, "Section roles for record streams".
+	// Chat log: one human-and-model session.
+	static constexpr const char *ROLE_STARTUP = "startup";
+	static constexpr const char *ROLE_TURN = "turn";
+	static constexpr const char *ROLE_MODEL_RESPONSE = "model_response";
+	static constexpr const char *ROLE_INJECTED_RUN = "injected_run";
+	static constexpr const char *ROLE_TOOL_CALL = "tool_call";
+	static constexpr const char *ROLE_TOOL_RESULT_LATE = "tool_result_late";
+	// Log hierarchy: one role per depth, generic so CI, tests, builds and lint share it.
+	static constexpr const char *ROLE_SCOPE = "scope";
+	static constexpr const char *ROLE_GROUP = "group";
+	static constexpr const char *ROLE_UNIT = "unit";
+	static constexpr const char *ROLE_SUBUNIT = "subunit";
+	static constexpr const char *ROLE_FILE = "file";
+	static constexpr const char *ROLE_EVENT = "event";
 };
 
 } // namespace duckdb
