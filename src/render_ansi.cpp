@@ -1203,7 +1203,10 @@ static string RenderDocument(const Value &blocks_val, size_t width, const ThemeP
 			// so the branch is still required and the stated reason had expired.
 			RenderParagraph(text, width, lines);
 		} else if (element_type == BlockTypes::TYPE_CODE) {
-			RenderCode(content, GetAttribute(block, "language"), theme, lines);
+			// `text`, not `content`: a code block split into token spans (spec 1.6 span
+			// roles) has an empty content and its words in inline children. Reading
+			// content alone rendered such a block as an empty body.
+			RenderCode(text, GetAttribute(block, "language"), theme, lines);
 		} else if (element_type == BlockTypes::TYPE_LIST && !content.empty() &&
 		           json_tree::Parse(content).type != JVal::Type::ARRAY) {
 			// Content that is not a JSON items array. Rendering nothing loses it
