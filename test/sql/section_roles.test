@@ -1,0 +1,46 @@
+# name: test/sql/section_roles.test
+# description: spec 1.5 -- section roles for chat logs (startup ... tool_result_late) and log hierarchies (scope ... event)
+# group: [sql]
+
+require duck_block_utils
+
+# A role is official only when this repo declares it and bumps SPEC_VERSION
+# (spec, "Adding a role is the spec owner's call"). The bump is the signal a
+# consumer's drift check can see: role values are not exposed through SQL and
+# duck_blocks_lint does not check them, so the version is the only measurable
+# change. If this reads 1.4, the roles below are not official in this build
+# (1.6 is a superset: it keeps every 1.5 role).
+query I
+SELECT duck_block_spec_version();
+----
+1.6
+
+# Every new role is legal on a content-free `section` row with a child. NOTE: this passes on 1.4 too,
+# because no validator checks role values; it pins that the new roles stay
+# legal if a role check is ever added.
+query II
+SELECT count(*), bool_and(duck_blocks_validate([
+  {'kind':'block','element_type':'section','content':NULL,'level':1,'encoding':'text',
+   'attributes':MAP{'role': r},'element_order':0}::duck_block,
+  {'kind':'block','element_type':'paragraph','content':'x','level':2,'encoding':'text',
+   'attributes':MAP{},'element_order':1}::duck_block
+]).valid)
+FROM unnest(['startup','turn','model_response','injected_run','tool_call','tool_result_late',
+             'scope','group','unit','subunit','ref_file','event']) t(r);
+----
+12	true
+
+# The shape the log family is designed for, validated whole.
+# Log hierarchy: document -> scope -> group -> unit -> subunit -> event.
+query I
+SELECT duck_blocks_validate([
+  {'kind':'block','element_type':'document','content':NULL,'level':0,'encoding':'text','attributes':MAP{'filename':'ci.log'},'element_order':0}::duck_block,
+  {'kind':'block','element_type':'section','content':NULL,'level':1,'encoding':'text','attributes':MAP{'role':'scope'},'element_order':1}::duck_block,
+  {'kind':'block','element_type':'section','content':NULL,'level':2,'encoding':'text','attributes':MAP{'role':'group'},'element_order':2}::duck_block,
+  {'kind':'block','element_type':'section','content':NULL,'level':3,'encoding':'text','attributes':MAP{'role':'unit'},'element_order':3}::duck_block,
+  {'kind':'block','element_type':'section','content':NULL,'level':4,'encoding':'text','attributes':MAP{'role':'subunit'},'element_order':4}::duck_block,
+  {'kind':'block','element_type':'section','content':NULL,'level':5,'encoding':'text','attributes':MAP{'role':'event','status':'FAIL'},'element_order':5}::duck_block,
+  {'kind':'block','element_type':'paragraph','content':'boom','level':6,'encoding':'text','attributes':MAP{},'element_order':6}::duck_block
+]).valid;
+----
+true

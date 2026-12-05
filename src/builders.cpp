@@ -1616,7 +1616,7 @@ void BuilderFunctions::Register(ExtensionLoader &loader) {
 				        attrs[BlockTypes::ATTR_ID] = id.GetValue<string>();
 			        }
 			        if (!class_val.IsNull()) {
-				        attrs["class"] = class_val.GetValue<string>();
+				        attrs[BlockTypes::ATTR_CLASS] = class_val.GetValue<string>();
 			        }
 			        auto parent = BuilderFunctions::CreateBlockWithNullContent(
 			            BlockTypes::TYPE_DIV, BlockTypes::KIND_BLOCK, Value(1), BlockTypes::ENCODING_TEXT, attrs);
@@ -1690,7 +1690,7 @@ void BuilderFunctions::Register(ExtensionLoader &loader) {
 				                   attrs[BlockTypes::ATTR_ID] = id.GetValue<string>();
 			                   }
 			                   if (!class_val.IsNull()) {
-				                   attrs["class"] = class_val.GetValue<string>();
+				                   attrs[BlockTypes::ATTR_CLASS] = class_val.GetValue<string>();
 			                   }
 			                   auto parent = BuilderFunctions::CreateBlockWithNullContent(
 			                       BlockTypes::TYPE_DIV, BlockTypes::KIND_BLOCK, Value(1), BlockTypes::ENCODING_TEXT,

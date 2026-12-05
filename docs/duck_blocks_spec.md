@@ -245,13 +245,13 @@ now rejects a NULL level outright.
 | Type | Description | level Usage | encoding Values | Key Attributes |
 |------|-------------|-------------|-----------------|----------------|
 | `document` | The document itself, as an **optional** explicit root — the one element allowed shallower than the top | **0**, and only 0; several permitted, one per document | — (carries no content) | |
-| `heading` | Section heading | depth (top level 1) | `text` | `heading_level` (1-6) |
-| `paragraph` | Text paragraph | depth (top level 1) | `text`, `markdown` | |
+| `heading` | Section heading | depth (top level 1) | `text` | `heading_level` (1-6), `role` |
+| `paragraph` | Text paragraph | depth (top level 1) | `text`, `markdown` | `role` |
 | `plain` | Block-level text run with NO paragraph semantics | depth (top level 1) | `text` | |
-| `code` | Code block | depth (top level 1) | `text` | `language` |
-| `blockquote` | Quoted content | depth (top level 1) | `text` if it carries content, else — | |
-| `list` | List container | depth (top level 1) | — (never carries content; its text lives in its items) | `list_type` (canonical): `bullet`, `ordered`, `definition`. `ordered` (legacy alias). For ordered: `start`, `number_style`, `number_delim` |
-| `list_item` | List item | parent `list` + 1 | `text` if it carries content, else — | |
+| `code` | Code block | depth (top level 1) | `text` | `language`, `role` |
+| `blockquote` | Quoted content | depth (top level 1) | `text` if it carries content, else — | `role` |
+| `list` | List container | depth (top level 1) | — (never carries content; its text lives in its items) | `list_type` (canonical): `bullet`, `ordered`, `definition`. `ordered` (legacy alias). For ordered: `start`, `number_style`, `number_delim`. `role` |
+| `list_item` | List item | parent `list` + 1 | `text` if it carries content, else — | `role` |
 | `deflist` | Definition list | depth (top level 1) | `json` | |
 | `lineblock` | Preserved line breaks | depth (top level 1) | `text` (lines joined with `\n`) | |
 | `table` | Table | depth (top level 1) | `json` | |
@@ -319,7 +319,9 @@ These are three different statements and should not be used interchangeably:
 - **`section`** — a container that *means* something structurally. Which kind lives in
   `attributes['role']`: `section`, `article`, `aside`, `nav`, `header`, `footer`,
   `main`. One type plus a role attribute, following `heading`+`heading_level` rather
-  than minting a type per variant.
+  than minting a type per variant. Spec 1.5 adds two more role families, for
+  documents that are records rather than prose: chat logs and tool logs. See
+  "Section roles for record streams" below.
 - **`generic`** — "this is structurally valid but its type is not in this vocabulary."
   The original name is preserved in `attributes['source_type']` and the verbatim
   source in `content`. It is a **backstop against silent loss**, not a mapping: a
@@ -330,6 +332,144 @@ These are three different statements and should not be used interchangeably:
   For an **open** one where most elements are presentational (HTML tags, RTF control
   words), emitting `generic` for everything unrecognised floods the output and buries
   real gaps — there, scope it to constructs that carry document meaning.
+
+### Section roles for record streams (1.5)
+
+Some sources are not prose: a chat-session log, a CI log, a test report. Their
+structure is a tree of records. Spec 1.5 declares two role families for that tree. Every
+row is `element_type='section'` with `attributes['role']`, exactly like `article` or
+`aside`. Two rules hold for every record-stream role:
+
+- **`level` is tree depth only.** A role says what a node IS. It never says how deep
+  it is, and its depth never says what it is.
+- **The roles are additive.** A consumer that has never seen them reads a `section`
+  with an unknown role, which it must already tolerate.
+
+**Chat-log roles.** One family for one human-and-model session log, as the
+quackie_stack chat-log reader emits it (`src/chatlog_macros.cpp` at `af09737`).
+
+| role | one node is | parent |
+|---|---|---|
+| `startup` | the events before the first human input | document root |
+| `turn` | one human input and everything up to the next human input | document root |
+| `model_response` | the model's response to the turn's human input | `turn` |
+| `injected_run` | the work that a non-human input starts: a peer message, a task notification | `turn`, or the document root before the first turn |
+| `tool_call` | one tool invocation, with a `heading` child that names the tool | the section that made the call |
+| `tool_result_late` | a tool result that arrived after the section holding its call had closed | the section where the result arrived |
+
+The reader also puts `role` on rows that are not sections: `tool_result` on `code`,
+`compaction` on `blockquote`, `skills` and `parameters` on `list`, and `thinking`,
+`system_prompt` and `harness_error` on `paragraph`. Spec 1.6 declares them on those
+element types. See "Roles on any element type" below.
+
+**Log-hierarchy roles.** One family for any log with a nested run structure: CI,
+tests, builds, lint, cloud and cluster logs. The names are generic on purpose. CI says
+workflow, job and step; a test runner says suite, class and method. One role per
+depth serves all of them, and the domain word goes in an attribute.
+
+| role | one node is | parent |
+|---|---|---|
+| `scope` | the outermost run unit: a CI workflow, a test suite | document root |
+| `group` | the second level: a CI job, a test class | `scope` |
+| `unit` | the third level: a CI step, a test method | `group` |
+| `subunit` | the fourth level, where the source has one | `unit` |
+| `ref_file` | the source file a log refers to, for a log with no hierarchy (most build and lint output). Named `ref_file`, not `file`, because the log is ABOUT that file; it is not the file being read | document root |
+| `event` | one log event: a diagnostic, a failure, a test result | the deepest section above it: `subunit`, `unit`, `group`, `scope` or `ref_file` |
+
+**Why the names are generic.** Every role family shares one role list, so one word
+cannot mean two things. A domain word such as `step` means a CI step to one reader and
+a model response to another. Generic names mean the log family never needs a
+per-domain patch such as `ci_step`.
+
+### Roles on any element type (1.6)
+
+**The rule.** `attributes['role']` may sit on any element type. Each role value is
+declared for the element type or types it is valid on. A role says what a node IS, as
+it does on `section`. The declaration is a pair: element type and role. One word can be
+declared on two element types, and then it means the same thing on both.
+
+**No role means the attribute is absent.** There is no role named `none`. A producer
+that has nothing to say about a row omits the `role` key.
+
+**Additive.** A consumer that has never seen a role reads the element type it already
+knows. A role is refinement it may ignore.
+
+Through 1.5, roles were declared on `section`, `list_item` and `metadata` only. The
+table below lists every declared pair, the older ones included, so this is the one
+place to look up a role.
+
+| element type | roles | declared in |
+|---|---|---|
+| `section` | `section`, `article`, `aside`, `nav`, `header`, `footer`, `main`, `page` | before 1.5 |
+| `section` | `startup`, `turn`, `model_response`, `injected_run`, `tool_call`, `tool_result_late` (chat log) | 1.5 |
+| `section` | `scope`, `group`, `unit`, `subunit`, `ref_file`, `event` (log hierarchy) | 1.5 |
+| `list_item` | `term`, `definition` | before 1.5 |
+| `metadata` | `frontmatter`, `tailmatter`, `document` | before 1.5 |
+| `metadata` | `source_file` | 1.6 |
+| `heading` | `function`, `class`, `variable`, `module`, `type` | 1.6 |
+| `code` | `body`, `tool_result` | 1.6 |
+| `list` | `parameters`, `skills` | 1.6 |
+| `blockquote` | `compaction` | 1.6 |
+| `paragraph` | `thinking`, `system_prompt`, `harness_error` | 1.6 |
+| `span` | `comment`, `keyword`, `string`, `number`, `constant`, `name.definition`, `name.parameter`, `name`, `type.ref`, `operator`, `punctuation` (token roles) | 1.6 |
+| `span` | `function`, `class`, `variable`, `module`, `type` (definition roles) | 1.6 |
+
+**Source-code roles.** For a document read from source code, as sitting_duck's
+`ast_to_blocks` emits it. A heading per definition, the definition's source under it.
+
+| element type | role | one node is |
+|---|---|---|
+| `heading` | `function` | the heading of a function or method definition |
+| `heading` | `class` | the heading of a class, struct, interface or similar definition |
+| `heading` | `variable` | the heading of a variable or constant definition |
+| `heading` | `module` | the heading of a module, namespace or package. It also covers an import, which brings a module in. sitting_duck's `ast_to_blocks` today emits only module DEFINITIONS (`DEFINITION_MODULE`); an import is `EXTERNAL_IMPORT` there, and it is not a definition |
+| `heading` | `type` | the heading of a type definition: a type alias, a typedef, an enum |
+| `code` | `body` | the source text of a leaf definition (one with no child definition), under that definition's heading |
+| `metadata` | `source_file` | the YAML block of ONE parsed source file: its path, language and similar facts. Not `ref_file`: this is the file being read, not a file a log refers to |
+
+**Token roles on `span`.** For source code split into tokens, one `span` per token.
+The roles are a short list on purpose: a consumer such as a syntax highlighter needs a
+handful of classes, not a parser's full type list. A producer that has a finer type
+puts it in another attribute.
+
+| role | one span is |
+|---|---|
+| `comment` | a comment |
+| `keyword` | a syntax-only word of the language: `def`, `return`, `if` |
+| `string` | a string literal, its quotes and its parts included |
+| `number` | a numeric literal |
+| `constant` | another literal: `None`, `true`, `null` |
+| `name.definition` | the name that a definition binds: the `f` in `def f()` |
+| `name.parameter` | a parameter name |
+| `name` | any other name: a reference, a call |
+| `type.ref` | a type written in a reference position, such as an annotation. Named `type.ref` so that it is not the definition role `type` below |
+| `operator` | an operator, word operators included: `+`, `in`, `not` |
+| `punctuation` | brackets, commas and other syntax-only punctuation |
+
+The dot groups related roles. `name.definition`, `name.parameter` and `name` are all
+names, so a consumer that wants every name matches `name` and the `name.` prefix.
+
+`name.definition` is local to a binding's subtree, for example one statement. It does
+not say "the one binding of this name": `x=2; x=3` can be two definitions of `x`.
+
+**Definition roles on `span`.** A `span` that contains a whole definition, when the
+tokens of a file nest inside their definitions. The roles are `function`, `class`,
+`variable`, `module` and `type`, and each means what it means on `heading`. A consumer
+can rebuild the outline from these spans. A `span` that is neither a token with a
+role nor a definition carries no role.
+
+**Chat-log roles on other element types.** The chat-log reader (quackie_stack,
+`src/chatlog_macros.cpp` at `af09737`) puts these on rows that are not sections.
+
+| element type | role | one node is |
+|---|---|---|
+| `code` | `tool_result` | the output of one tool call, under that call's `tool_call` section |
+| `list` | `parameters` | a definition list (`list_type='definition'`) of one tool call's arguments: each `term` is an argument name, each `definition` its value |
+| `list` | `skills` | the list of skills that the harness offered the model |
+| `blockquote` | `compaction` | the summary the harness wrote when it compacted the context |
+| `paragraph` | `thinking` | the model's reasoning, kept apart from its response |
+| `paragraph` | `system_prompt` | system prompt text |
+| `paragraph` | `harness_error` | an error that the harness reported, not a tool |
 
 ### `page_break` is physical, not semantic
 
@@ -478,7 +618,7 @@ For heading elements, the semantic heading level (h1-h6) is stored in `attribute
 | `link` | Hyperlink | See below | `href`, `title` |
 | `image` | Inline image | Alt text | `src`, `alt`, `title` |
 | `quoted` | Quoted text | See below | `quote_type`: single/double |
-| `span` | Generic container | See below | `id`, `class` |
+| `span` | Generic container | See below | `id`, `class`, `role` |
 | `cite` | Citation | Key | `key`, `prefix`, `suffix` |
 | `note` | Footnote ANCHOR — the body lives elsewhere, see "A note's body is a definition" | Content (the marker, if the source has one) | `id` (joins the anchor to its body) |
 | `generic` | Type not in this vocabulary | Empty; children follow | `source_type` |
@@ -542,7 +682,7 @@ Proposed by Teague; the reasoning is this document's own, four sections up: *"On
 plus a role attribute, following `heading`+`heading_level` rather than minting a type
 per variant."* `frontmatter` as its own `element_type` is precisely minting a type per
 variant, and `role` is already the general discriminator here — `section` uses it for
-seven sectioning kinds, `list_item` for `term`/`definition`.
+its sectioning kinds, `list_item` for `term`/`definition`.
 
 It is **additive**: `metadata` stays declared, so a consumer that has never heard of
 `frontmatter` reads the block correctly today and the role is refinement it may ignore.

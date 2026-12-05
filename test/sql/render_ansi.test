@@ -679,3 +679,32 @@ SELECT regexp_replace(l, chr(27) || '\[[0-9;]*m', '', 'g') AS line FROM (
 ----
   • a line that wraps here
 
+
+# ----------------------------------------------------------------------------
+# A `code` block whose text lives in inline children renders that text.
+#
+# Spec 1.6 token roles put one `span` per token under a `code` block, so the
+# block's `content` is empty and the words are in its children. The code branch
+# read `content` only, and such a block rendered as its language line and one
+# empty body line. A plain code block with content is unchanged (asserted above).
+# The second span holds a newline, so this also asserts that the body still
+# splits into one gutter line per source line.
+# ----------------------------------------------------------------------------
+
+query I
+SELECT regexp_replace(l, chr(27) || '\[[0-9;]*m', '', 'g') AS line FROM (
+  SELECT unnest(string_split(duck_blocks_render_ansi([
+    {'kind':'block','element_type':'code','content':NULL,'level':1,'encoding':'text',
+     'attributes':MAP{'language':'python'},'element_order':0}::duck_block,
+    {'kind':'inline','element_type':'span','content':'x','level':2,'encoding':'text',
+     'attributes':MAP{'role':'name'},'element_order':1}::duck_block,
+    {'kind':'inline','element_type':'span','content':' = 1' || chr(10) || 'y','level':2,'encoding':'text',
+     'attributes':MAP{},'element_order':2}::duck_block,
+    {'kind':'inline','element_type':'span','content':' = 2','level':2,'encoding':'text',
+     'attributes':MAP{},'element_order':3}::duck_block
+  ], 60), chr(10))) AS l
+);
+----
+┃ python
+┃ x = 1
+┃ y = 2

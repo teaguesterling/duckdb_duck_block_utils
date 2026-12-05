@@ -1,0 +1,64 @@
+# name: test/sql/element_roles.test
+# description: spec 1.6 -- attributes['role'] on element types other than section and list_item (source code, span tokens, chat-log rows)
+# group: [sql]
+
+require duck_block_utils
+
+# 1.6 declares roles on heading, code, metadata, list, blockquote, paragraph and
+# span. The version is what a consumer's drift check can see.
+query I
+SELECT duck_block_spec_version();
+----
+1.6
+
+# A source-code document as sitting_duck's ast_to_blocks shapes it: a metadata
+# source_file block, a heading per definition, a code body under a leaf.
+query I
+SELECT duck_blocks_validate([
+  {'kind':'block','element_type':'metadata','content':'path: app.py','level':1,'encoding':'yaml','attributes':MAP{'role':'source_file'},'element_order':0}::duck_block,
+  {'kind':'block','element_type':'heading','content':'class App','level':1,'encoding':'text','attributes':MAP{'heading_level':'1','role':'class'},'element_order':1}::duck_block,
+  {'kind':'block','element_type':'heading','content':'def run()','level':1,'encoding':'text','attributes':MAP{'heading_level':'2','role':'function'},'element_order':2}::duck_block,
+  {'kind':'block','element_type':'code','content':'def run(): pass','level':1,'encoding':'text','attributes':MAP{'language':'python','role':'body'},'element_order':3}::duck_block
+]).valid;
+----
+true
+
+# Every heading definition role is valid on a heading.
+query II
+SELECT count(*), bool_and(duck_blocks_validate([
+  {'kind':'block','element_type':'heading','content':'x','level':1,'encoding':'text',
+   'attributes':MAP{'heading_level':'1','role': r},'element_order':0}::duck_block
+]).valid)
+FROM unnest(['function','class','variable','module','type']) t(r);
+----
+5	true
+
+# Token roles and definition roles on span: a code block with span children.
+query II
+SELECT count(*), bool_and(duck_blocks_validate([
+  {'kind':'block','element_type':'code','content':NULL,'level':1,'encoding':'text','attributes':MAP{'language':'python'},'element_order':0}::duck_block,
+  {'kind':'inline','element_type':'span','content':'x','level':2,'encoding':'text','attributes':MAP{'role': r},'element_order':1}::duck_block
+]).valid)
+FROM unnest(['comment','keyword','string','number','constant','name.definition','name.parameter',
+             'name','type.ref','operator','punctuation',
+             'function','class','variable','module','type']) t(r);
+----
+16	true
+
+# The chat-log roles 1.5 left informal, on the element types quackie_stack emits them on.
+query I
+SELECT duck_blocks_validate([
+  {'kind':'block','element_type':'section','content':NULL,'level':1,'encoding':'text','attributes':MAP{'role':'tool_call'},'element_order':0}::duck_block,
+  {'kind':'block','element_type':'list','content':NULL,'level':2,'encoding':'text','attributes':MAP{'list_type':'definition','role':'parameters'},'element_order':1}::duck_block,
+  {'kind':'block','element_type':'list_item','content':'path','level':3,'encoding':'text','attributes':MAP{'role':'term'},'element_order':2}::duck_block,
+  {'kind':'block','element_type':'list_item','content':'a.txt','level':3,'encoding':'text','attributes':MAP{'role':'definition'},'element_order':3}::duck_block,
+  {'kind':'block','element_type':'code','content':'ok','level':2,'encoding':'text','attributes':MAP{'role':'tool_result'},'element_order':4}::duck_block,
+  {'kind':'block','element_type':'list','content':NULL,'level':1,'encoding':'text','attributes':MAP{'list_type':'bullet','role':'skills'},'element_order':5}::duck_block,
+  {'kind':'block','element_type':'list_item','content':'review','level':2,'encoding':'text','attributes':MAP{},'element_order':6}::duck_block,
+  {'kind':'block','element_type':'blockquote','content':'summary','level':1,'encoding':'text','attributes':MAP{'role':'compaction'},'element_order':7}::duck_block,
+  {'kind':'block','element_type':'paragraph','content':'hmm','level':1,'encoding':'text','attributes':MAP{'role':'thinking'},'element_order':8}::duck_block,
+  {'kind':'block','element_type':'paragraph','content':'you are','level':1,'encoding':'text','attributes':MAP{'role':'system_prompt'},'element_order':9}::duck_block,
+  {'kind':'block','element_type':'paragraph','content':'boom','level':1,'encoding':'text','attributes':MAP{'role':'harness_error'},'element_order':10}::duck_block
+]).valid;
+----
+true
