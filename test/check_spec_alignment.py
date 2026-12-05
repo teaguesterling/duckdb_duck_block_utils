@@ -200,9 +200,11 @@ def main() -> int:
 
     failed = False
 
-    # THE DOCUMENT MUST NOT NAME A SPEC VERSION. Teague's instruction, and it replaces
-    # the check that stood here until now -- which asserted the doc's `**Version:**`
-    # header EQUALS duck_block_spec_version().
+    # THE DOCUMENT MUST NOT NAME A SPEC VERSION. The role table's "declared in" column
+    # may name the version that declared a role (see below).
+    #
+    # Teague's instruction, and it replaces the check that stood here until now --
+    # which asserted the doc's `**Version:**` header EQUALS duck_block_spec_version().
     #
     # That check was right for as long as the doc carried a version. It does not any
     # more, so its condition is gone and the entry is REPLACED rather than reworded --
@@ -217,6 +219,11 @@ def main() -> int:
     #
     # Prose only -- `duck_block_spec_version()` is a function name, and
     # `"pandoc-api-version":[1,23,1]` is Pandoc's, not ours.
+    #
+    # Allowed, by decision before the 1.6 tag: the role table's "declared in" column
+    # may name the version that declared a role. That is history, a fact that does
+    # not go stale, not a claim about the current version. The patterns below do not
+    # match a bare table cell, so they already allow it; this comment states it.
     shipped = (
         subprocess.run(
             [*duckdb, "-noheader", "-list", "-c", "SELECT duck_block_spec_version();"],
@@ -247,7 +254,10 @@ def main() -> int:
         print("      The version belongs beside SPEC_VERSION in the vocabulary header,")
         print("      where the build produces it. Describe the rule, not when it landed.")
         return 1
-    print(f"  the document names no spec version (the build says {shipped})")
+    print(
+        f"  the document names no spec version in a checked form; the role table's"
+        f" declared-in column may (the build says {shipped})"
+    )
 
     # THE ENCODING TABLE, same comparison as the type tables. Added because the spec
     # says of that table "make check fails if the two disagree" -- and until this

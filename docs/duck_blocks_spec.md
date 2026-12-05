@@ -333,7 +333,7 @@ These are three different statements and should not be used interchangeably:
   words), emitting `generic` for everything unrecognised floods the output and buries
   real gaps — there, scope it to constructs that carry document meaning.
 
-### Section roles for record streams (1.5)
+### Section roles for record streams
 
 Some sources are not prose: a chat-session log, a CI log, a test report. Their
 structure is a tree of records. Two role families serve that tree. Every
@@ -381,7 +381,7 @@ cannot mean two things. A domain word such as `step` means a CI step to one read
 a model response to another. Generic names mean the log family never needs a
 per-domain patch such as `ci_step`.
 
-### Roles on any element type (1.6)
+### Roles on any element type
 
 **The rule.** `attributes['role']` may sit on any element type. Each role value is
 declared for the element type or types it is valid on. A role says what a node IS, as
