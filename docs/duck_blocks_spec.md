@@ -319,7 +319,7 @@ These are three different statements and should not be used interchangeably:
 - **`section`** — a container that *means* something structurally. Which kind lives in
   `attributes['role']`: `section`, `article`, `aside`, `nav`, `header`, `footer`,
   `main`. One type plus a role attribute, following `heading`+`heading_level` rather
-  than minting a type per variant. Spec 1.5 adds two more role families, for
+  than minting a type per variant. Two more role families serve
   documents that are records rather than prose: chat logs and tool logs. See
   "Section roles for record streams" below.
 - **`generic`** — "this is structurally valid but its type is not in this vocabulary."
@@ -336,7 +336,7 @@ These are three different statements and should not be used interchangeably:
 ### Section roles for record streams (1.5)
 
 Some sources are not prose: a chat-session log, a CI log, a test report. Their
-structure is a tree of records. Spec 1.5 declares two role families for that tree. Every
+structure is a tree of records. Two role families serve that tree. Every
 row is `element_type='section'` with `attributes['role']`, exactly like `article` or
 `aside`. Two rules hold for every record-stream role:
 
@@ -359,8 +359,8 @@ quackie_stack chat-log reader emits it (`src/chatlog_macros.cpp` at `af09737`).
 
 The reader also puts `role` on rows that are not sections: `tool_result` on `code`,
 `compaction` on `blockquote`, `skills` and `parameters` on `list`, and `thinking`,
-`system_prompt` and `harness_error` on `paragraph`. Spec 1.6 declares them on those
-element types. See "Roles on any element type" below.
+`system_prompt` and `harness_error` on `paragraph`. Each of these roles is declared on
+its element type. See "Roles on any element type" below.
 
 **Log-hierarchy roles.** One family for any log with a nested run structure: CI,
 tests, builds, lint, cloud and cluster logs. The names are generic on purpose. CI says
@@ -1765,6 +1765,8 @@ Extensions that consume duck_blocks:
 
 ## Changelog
 
+- 1.6: `attributes['role']` may sit on any element type, with each role declared per type ("Roles on any element type"). This declares the chat-log reader's roles on `code`, `blockquote`, `list` and `paragraph`. The log role `file` is renamed `ref_file`.
+- 1.5 (not published on its own; shipped with 1.6): two `section` role families for record streams, chat log and log hierarchy ("Section roles for record streams").
 - 0.4.0: Moved heading level from `level` field to `attributes['heading_level']` to separate semantic heading levels from structural nesting depth
 - 0.3.0: Unified doc_block and doc_inline into single duck_block type with `kind` discriminator
 - 0.2.0: Added Option C content rules for container types
