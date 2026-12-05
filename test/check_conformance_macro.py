@@ -82,9 +82,40 @@ def skip(reason: str) -> int:
 
 
 def duckdb_bin():
-    for candidate in ("build/release/duckdb", "build/debug/duckdb"):
-        if (REPO / candidate).exists():
-            return REPO / candidate
+    """The build's duckdb shell with the build's extension LOADed, as an argv prefix.
+
+    build/release/duckdb is NOT linked with duck_block_utils (measured: 0 functions
+    LIKE 'duck_block%' in it, 186 after a LOAD), so calling it bare made every query
+    here fail with "does not exist" and every count read 0. Same pattern as
+    check_vocabulary_header.py: -unsigned and LOAD the .duckdb_extension from the SAME
+    build directory. A build whose shell still has no duck_block function after that
+    exits FAIL here, so a blind gate cannot read as a checked one.
+    """
+    for candidate in ("release", "debug"):
+        binary = REPO / "build" / candidate / "duckdb"
+        if not binary.exists():
+            continue
+        ext = REPO / "build" / candidate / "extension" / "duck_block_utils" / "duck_block_utils.duckdb_extension"
+        cmd = [str(binary), "-unsigned", "-cmd", f"LOAD '{ext}';"]
+        probe = subprocess.run(
+            cmd
+            + [
+                "-noheader",
+                "-list",
+                "-c",
+                "SELECT count(*) FROM duckdb_functions() WHERE function_name LIKE 'duck_block%';",
+            ],
+            capture_output=True,
+            text=True,
+        )
+        count = probe.stdout.strip()
+        if probe.returncode != 0 or not count.isdigit() or int(count) == 0:
+            print(f"FAIL: {binary.relative_to(REPO)} with {ext.relative_to(REPO)} LOADed has no")
+            print("      duck_block functions, so this check would compare nothing.")
+            print("      " + (probe.stderr.strip()[:400] or f"count: {count!r}"))
+            sys.exit(1)
+        print(f"Loaded {ext.relative_to(REPO)}: {count} duck_block functions")
+        return cmd
     return None
 
 
@@ -104,7 +135,7 @@ def main() -> int:
             f"duck_blocks_are_valid({expr}) AS macro_says;"
         )
     proc = subprocess.run(
-        [str(duckdb), "-noheader", "-list"],
+        [*duckdb, "-noheader", "-list"],
         input="\n".join(script),
         capture_output=True,
         text=True,
@@ -141,7 +172,7 @@ def main() -> int:
     )
     ext_err = subprocess.run(
         [
-            str(duckdb),
+            *duckdb,
             "-noheader",
             "-list",
             "-c",
@@ -152,7 +183,7 @@ def main() -> int:
         text=True,
     )
     sql_err = subprocess.run(
-        [str(duckdb), "-noheader", "-list"],
+        [*duckdb, "-noheader", "-list"],
         input=MACROS.read_text()
         + f"\nSELECT element_order||'|'||field||'|'||message FROM duck_blocks_errors({broken});",
         capture_output=True,
@@ -181,13 +212,13 @@ def main() -> int:
     # exactly what drifts -- so it is compared here rather than trusted, on the same
     # reasoning as the macros themselves.
     listed = subprocess.run(
-        [str(duckdb), "-noheader", "-list"],
+        [*duckdb, "-noheader", "-list"],
         input=MACROS.read_text() + "\nSELECT unnest(duck_block_declared_types());",
         capture_output=True,
         text=True,
     )
     declared = subprocess.run(
-        [str(duckdb), "-noheader", "-list", "-c", "SELECT DISTINCT unnest(duck_block_type_names());"],
+        [*duckdb, "-noheader", "-list", "-c", "SELECT DISTINCT unnest(duck_block_type_names());"],
         capture_output=True,
         text=True,
     )
@@ -212,13 +243,13 @@ def main() -> int:
     # until 2026-09-01 -- and a literal enumerating two kinds is precisely the defect
     # the spec published: it leaves a conforming producer with nowhere to put a title.
     k_file = subprocess.run(
-        [str(duckdb), "-noheader", "-list"],
+        [*duckdb, "-noheader", "-list"],
         input=MACROS.read_text() + "\nSELECT unnest(duck_block_declared_kinds());",
         capture_output=True,
         text=True,
     )
     k_build = subprocess.run(
-        [str(duckdb), "-noheader", "-list", "-c", "SELECT unnest(duck_block_kind_names());"],
+        [*duckdb, "-noheader", "-list", "-c", "SELECT unnest(duck_block_kind_names());"],
         capture_output=True,
         text=True,
     )
@@ -236,13 +267,13 @@ def main() -> int:
     # across the repo before 2026-09-01, so `toml` was a five-file change with four
     # unchecked copies -- exactly the arithmetic that makes a copy dangerous.
     e_file = subprocess.run(
-        [str(duckdb), "-noheader", "-list"],
+        [*duckdb, "-noheader", "-list"],
         input=MACROS.read_text() + "\nSELECT unnest(duck_block_declared_encodings());",
         capture_output=True,
         text=True,
     )
     e_build = subprocess.run(
-        [str(duckdb), "-noheader", "-list", "-c", "SELECT unnest(duck_block_encoding_names());"],
+        [*duckdb, "-noheader", "-list", "-c", "SELECT unnest(duck_block_encoding_names());"],
         capture_output=True,
         text=True,
     )
@@ -361,7 +392,7 @@ def main() -> int:
     for must_fire, name, doc in lint_docs:
         ext = subprocess.run(
             [
-                str(duckdb),
+                *duckdb,
                 "-noheader",
                 "-list",
                 "-c",
@@ -371,7 +402,7 @@ def main() -> int:
             text=True,
         )
         sql = subprocess.run(
-            [str(duckdb), "-noheader", "-list"],
+            [*duckdb, "-noheader", "-list"],
             input=MACROS.read_text() + f"\nSELECT element_order FROM duck_blocks_warnings({doc}) ORDER BY 1;",
             capture_output=True,
             text=True,

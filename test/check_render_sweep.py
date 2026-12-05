@@ -77,15 +77,45 @@ def skip(reason: str) -> int:
 
 
 def duckdb_bin():
-    for candidate in ("build/release/duckdb", "build/debug/duckdb"):
-        path = REPO / candidate
-        if path.exists():
-            return path
+    """The build's duckdb shell with the build's extension LOADed, as an argv prefix.
+
+    build/release/duckdb is NOT linked with duck_block_utils (measured: 0 functions
+    LIKE 'duck_block%' in it, 186 after a LOAD), so calling it bare made every query
+    here fail with "does not exist" and every count read 0. Same pattern as
+    check_vocabulary_header.py: -unsigned and LOAD the .duckdb_extension from the SAME
+    build directory. A build whose shell still has no duck_block function after that
+    exits FAIL here, so a blind gate cannot read as a checked one.
+    """
+    for candidate in ("release", "debug"):
+        binary = REPO / "build" / candidate / "duckdb"
+        if not binary.exists():
+            continue
+        ext = REPO / "build" / candidate / "extension" / "duck_block_utils" / "duck_block_utils.duckdb_extension"
+        cmd = [str(binary), "-unsigned", "-cmd", f"LOAD '{ext}';"]
+        probe = subprocess.run(
+            cmd
+            + [
+                "-noheader",
+                "-list",
+                "-c",
+                "SELECT count(*) FROM duckdb_functions() WHERE function_name LIKE 'duck_block%';",
+            ],
+            capture_output=True,
+            text=True,
+        )
+        count = probe.stdout.strip()
+        if probe.returncode != 0 or not count.isdigit() or int(count) == 0:
+            print(f"FAIL: {binary.relative_to(REPO)} with {ext.relative_to(REPO)} LOADed has no")
+            print("      duck_block functions, so this check would compare nothing.")
+            print("      " + (probe.stderr.strip()[:400] or f"count: {count!r}"))
+            sys.exit(1)
+        print(f"Loaded {ext.relative_to(REPO)}: {count} duck_block functions")
+        return cmd
     return None
 
 
 def run(duckdb, sql: str) -> str:
-    proc = subprocess.run([str(duckdb), "-noheader", "-list", "-c", sql], capture_output=True, text=True)
+    proc = subprocess.run([*duckdb, "-noheader", "-list", "-c", sql], capture_output=True, text=True)
     if proc.returncode != 0:
         return "<ERROR> " + proc.stderr.strip().splitlines()[0] if proc.stderr.strip() else "<ERROR>"
     return proc.stdout.strip().splitlines()[0] if proc.stdout.strip() else ""
@@ -102,7 +132,7 @@ def run_all(duckdb, sql: str) -> str:
 
     Before trusting a new bridge, run something through it whose answer you already know.
     """
-    proc = subprocess.run([str(duckdb), "-noheader", "-list", "-c", sql], capture_output=True, text=True)
+    proc = subprocess.run([*duckdb, "-noheader", "-list", "-c", sql], capture_output=True, text=True)
     if proc.returncode != 0:
         return "<ERROR> " + proc.stderr.strip()
     return proc.stdout

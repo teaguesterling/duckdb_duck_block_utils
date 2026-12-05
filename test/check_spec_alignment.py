@@ -54,10 +54,40 @@ def skip(reason: str) -> int:
 
 
 def duckdb_bin():
-    for candidate in ("build/release/duckdb", "build/debug/duckdb"):
-        path = REPO / candidate
-        if path.exists():
-            return path
+    """The build's duckdb shell with the build's extension LOADed, as an argv prefix.
+
+    build/release/duckdb is NOT linked with duck_block_utils (measured: 0 functions
+    LIKE 'duck_block%' in it, 186 after a LOAD), so calling it bare made every query
+    here fail with "does not exist" and every count read 0. Same pattern as
+    check_vocabulary_header.py: -unsigned and LOAD the .duckdb_extension from the SAME
+    build directory. A build whose shell still has no duck_block function after that
+    exits FAIL here, so a blind gate cannot read as a checked one.
+    """
+    for candidate in ("release", "debug"):
+        binary = REPO / "build" / candidate / "duckdb"
+        if not binary.exists():
+            continue
+        ext = REPO / "build" / candidate / "extension" / "duck_block_utils" / "duck_block_utils.duckdb_extension"
+        cmd = [str(binary), "-unsigned", "-cmd", f"LOAD '{ext}';"]
+        probe = subprocess.run(
+            cmd
+            + [
+                "-noheader",
+                "-list",
+                "-c",
+                "SELECT count(*) FROM duckdb_functions() WHERE function_name LIKE 'duck_block%';",
+            ],
+            capture_output=True,
+            text=True,
+        )
+        count = probe.stdout.strip()
+        if probe.returncode != 0 or not count.isdigit() or int(count) == 0:
+            print(f"FAIL: {binary.relative_to(REPO)} with {ext.relative_to(REPO)} LOADed has no")
+            print("      duck_block functions, so this check would compare nothing.")
+            print("      " + (probe.stderr.strip()[:400] or f"count: {count!r}"))
+            sys.exit(1)
+        print(f"Loaded {ext.relative_to(REPO)}: {count} duck_block functions")
+        return cmd
     return None
 
 
@@ -67,7 +97,7 @@ def main() -> int:
         return skip("no built duckdb binary (run `make` first)")
 
     proc = subprocess.run(
-        [str(duckdb), "-noheader", "-list", "-c", "SELECT unnest(duck_block_type_names());"],
+        [*duckdb, "-noheader", "-list", "-c", "SELECT unnest(duck_block_type_names());"],
         capture_output=True,
         text=True,
     )
@@ -134,7 +164,7 @@ def main() -> int:
     kind_names = {
         line.strip()
         for line in subprocess.run(
-            [str(duckdb), "-noheader", "-list", "-c", "SELECT unnest(duck_block_kind_names());"],
+            [*duckdb, "-noheader", "-list", "-c", "SELECT unnest(duck_block_kind_names());"],
             capture_output=True,
             text=True,
         ).stdout.splitlines()
@@ -189,7 +219,7 @@ def main() -> int:
     # `"pandoc-api-version":[1,23,1]` is Pandoc's, not ours.
     shipped = (
         subprocess.run(
-            [str(duckdb), "-noheader", "-list", "-c", "SELECT duck_block_spec_version();"],
+            [*duckdb, "-noheader", "-list", "-c", "SELECT duck_block_spec_version();"],
             capture_output=True,
             text=True,
         ).stdout.strip()
@@ -226,7 +256,7 @@ def main() -> int:
     enc_build = {
         line.strip()
         for line in subprocess.run(
-            [str(duckdb), "-noheader", "-list", "-c", "SELECT unnest(duck_block_encoding_names());"],
+            [*duckdb, "-noheader", "-list", "-c", "SELECT unnest(duck_block_encoding_names());"],
             capture_output=True,
             text=True,
         ).stdout.splitlines()
