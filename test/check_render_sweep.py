@@ -53,17 +53,11 @@ CONTENT_ATTRS = {
 RENDER_EXEMPT = {
     "hr": "A rule. No text position in either path.",
     "page_break": "A marker. It renders as a break; text on it has no meaning.",
-    "table": "content is the native {headers,rows} JSON, so a bare word is not a table "
-    "and the renderer has nothing to project. Real tables are covered in "
-    "render_ansi.test.",
     "metadata": "kind='value'. Document metadata is not body content, so the renderer "
     "correctly declines to draw it; the probe builds it as a block.",
     "raw": "DELIBERATE, and only in to_text: raw markup is omitted so that searching for "
     "`script` does not match `<script>`. Investigated when the agreement guard "
     "first flagged it; it renders fine, which is the half that matters on screen.",
-    "document": "A root carrying content is invalid per spec 1.4, so there is no text for "
-    "the renderer to project. Exempting it here is not a gap -- a root with content "
-    "never reaches a reader.",
 }
 
 
