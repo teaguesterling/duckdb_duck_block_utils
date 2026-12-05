@@ -207,6 +207,45 @@ def main() -> int:
         return 1
     print(f"  error detail agrees on a broken document ({len(a)} errors, matched by content)")
 
+    # The other direction: a VALID document must get NO error detail from either side.
+    # The broken document above can only show a missing or different error, never an
+    # extra one. Level 0 is legal for exactly one row, the explicit document root
+    # (docs/duck_blocks_spec.md, "Level 0 is the OPTIONAL explicit document root"), so
+    # a paragraph under that root is the shape where a blanket `level < 1` rule errs.
+    rooted = "[" + blk(t="'document'", c="NULL", l="0") + ", " + blk(o="1") + "]"
+    ext_ok = subprocess.run(
+        [
+            *duckdb,
+            "-noheader",
+            "-list",
+            "-c",
+            f"SELECT (duck_blocks_validate({rooted})).valid, len((duck_blocks_validate({rooted})).errors);",
+        ],
+        capture_output=True,
+        text=True,
+    )
+    sql_ok = subprocess.run(
+        [*duckdb, "-noheader", "-list"],
+        input=MACROS.read_text()
+        + f"\nSELECT element_order||'|'||field||'|'||message FROM duck_blocks_errors({rooted});",
+        capture_output=True,
+        text=True,
+    )
+    if ext_ok.returncode != 0 or ext_ok.stdout.strip() != "true|0":
+        print("\nFAIL: duck_blocks_validate() does not accept a paragraph under a level-0 document root.")
+        print("      " + (ext_ok.stderr.strip()[:400] or ext_ok.stdout.strip()))
+        return 1
+    extra = [l.strip() for l in sql_ok.stdout.splitlines() if l.strip()]
+    if sql_ok.returncode != 0 or extra:
+        print("\nFAIL: duck_blocks_errors() reports errors for a VALID document (a paragraph under")
+        print("      a level-0 document root); duck_blocks_validate() reports none.")
+        for m in extra:
+            print(f"      SQL reports, extension does not: {m}")
+        if sql_ok.returncode != 0:
+            print("      " + sql_ok.stderr.strip()[:400])
+        return 1
+    print("  error detail agrees on a valid document under a level-0 root (0 errors)")
+
     # The file embeds the declared element_type names, because the extension can check
     # a type against the vocabulary and pure SQL cannot without a copy. A copy is
     # exactly what drifts -- so it is compared here rather than trusted, on the same
