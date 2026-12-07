@@ -474,11 +474,41 @@ static WrapPrefix MakePrefix(const string &first_raw, const string &cont_raw, co
 	return p;
 }
 
+// Input text is shown, never sent to the terminal as control: a document from
+// an untrusted source must not reach it with escape sequences (OSC title, link
+// or clipboard) of its own (#104). C0 controls except tab and newline, DEL and
+// ESC become their visible Control Pictures (U+2400 block), and the C1 controls
+// (U+0080-U+009F) become U+FFFD. A CR before LF is dropped, so CRLF text keeps
+// its lines. The renderer adds its own SGR sequences after this.
+static string ShowControls(const string &in) {
+	string out;
+	out.reserve(in.size());
+	for (size_t i = 0; i < in.size(); i++) {
+		const unsigned char c = static_cast<unsigned char>(in[i]);
+		if (c == '\r' && i + 1 < in.size() && in[i + 1] == '\n') {
+			continue;
+		}
+		if ((c < 0x20 && c != '\t' && c != '\n') || c == 0x7f) {
+			const unsigned cp = c == 0x7f ? 0x2421 : 0x2400 + c;
+			out += static_cast<char>(0xe0 | (cp >> 12));
+			out += static_cast<char>(0x80 | ((cp >> 6) & 0x3f));
+			out += static_cast<char>(0x80 | (cp & 0x3f));
+		} else if (c == 0xc2 && i + 1 < in.size() && static_cast<unsigned char>(in[i + 1]) >= 0x80 &&
+		           static_cast<unsigned char>(in[i + 1]) <= 0x9f) {
+			out += "\xef\xbf\xbd";
+			i++;
+		} else {
+			out += in[i];
+		}
+	}
+	return out;
+}
+
 static string JValToText(const JVal &v) {
 	switch (v.type) {
 	case JVal::Type::STRING:
 	case JVal::Type::OTHER:
-		return v.str;
+		return ShowControls(v.str);
 	default:
 		return "";
 	}
@@ -517,7 +547,7 @@ static string GetStringField(const Value &element, idx_t field_idx) {
 	if (field_idx >= children.size() || children[field_idx].IsNull()) {
 		return "";
 	}
-	return children[field_idx].GetValue<string>();
+	return ShowControls(children[field_idx].GetValue<string>());
 }
 
 static int GetIntField(const Value &element, idx_t field_idx) {
@@ -555,7 +585,7 @@ static string GetAttribute(const Value &element, const string &key) {
 		auto &kv = StructValue::GetChildren(entry);
 		if (kv.size() >= 2 && !kv[0].IsNull() && kv[0].GetValue<string>() == key) {
 			if (!kv[1].IsNull()) {
-				return kv[1].GetValue<string>();
+				return ShowControls(kv[1].GetValue<string>());
 			}
 		}
 	}

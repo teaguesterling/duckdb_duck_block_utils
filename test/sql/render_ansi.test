@@ -708,3 +708,55 @@ SELECT regexp_replace(l, chr(27) || '\[[0-9;]*m', '', 'g') AS line FROM (
 ┃ python
 ┃ x = 1
 ┃ y = 2
+
+# ----------------------------------------------------------------------------
+# Control characters in the input are shown, not sent to the terminal (#104).
+#
+# An OSC sequence (ESC ] 0;T BEL) sets the terminal title; OSC 8 and OSC 52 make
+# links and write the clipboard. Each input path must show it as Control
+# Pictures. Once the renderer's own SGR sequences are removed, no ESC or BEL is
+# left in the output.
+# ----------------------------------------------------------------------------
+
+statement ok
+CREATE MACRO no_ctl(r) AS
+  position(chr(27) IN regexp_replace(r, chr(27) || '\[[0-9;]*m', '', 'g')) = 0
+  AND position(chr(7) IN r) = 0
+  AND position('␛]0;T␇' IN r) > 0;
+
+# Paragraph content.
+query I
+SELECT no_ctl(duck_blocks_render_ansi([tb('paragraph', 'a' || chr(27) || ']0;T' || chr(7) || 'b', MAP{}::MAP(VARCHAR, VARCHAR))], 60));
+----
+true
+
+# Code content.
+query I
+SELECT no_ctl(duck_blocks_render_ansi([tb('code', 'a' || chr(27) || ']0;T' || chr(7) || 'b', MAP{'language': 'py'})], 60));
+----
+true
+
+# The code language attribute.
+query I
+SELECT no_ctl(duck_blocks_render_ansi([tb('code', 'x', MAP{'language': 'py' || chr(27) || ']0;T' || chr(7)})], 60));
+----
+true
+
+# A code block's token span children.
+query I
+SELECT no_ctl(duck_blocks_render_ansi([
+    {'kind':'block','element_type':'code','content':NULL,'level':1,'encoding':'text',
+     'attributes':MAP{'language':'python'},'element_order':0}::duck_block,
+    {'kind':'inline','element_type':'span','content':'x' || chr(27) || ']0;T' || chr(7),'level':2,'encoding':'text',
+     'attributes':MAP{},'element_order':1}::duck_block
+  ], 60));
+----
+true
+
+# A C1 control (U+009B, a one-byte CSI) becomes U+FFFD; CRLF keeps its lines.
+query II
+SELECT position(chr(155) IN r) = 0 AND position('�' IN r) > 0, position(chr(13) IN r) = 0
+FROM (SELECT duck_blocks_render_ansi([tb('paragraph', 'a' || chr(155) || '31mb', MAP{}::MAP(VARCHAR, VARCHAR)),
+                                      tb('code', 'x' || chr(13) || chr(10) || 'y', MAP{'language': 'py'})], 60) AS r);
+----
+true	true
