@@ -53,3 +53,11 @@ committing, because a producer's output is what is being judged, not the judge.
 delegates to it) collapses a block child onto the container's `content` for tight
 list items, nested tight items and blockquotes (markdown#60 family); webbed keeps
 HTML source whitespace (a trailing newline) inside text nodes (`nested_list`).
+
+**Added 2026-12-10, red for webbed v2.17.0:** `nested_list_comment` (a
+comment inside a loose inline run does not split it; webbed#316) and `paragraph_before_list`
+(a paragraph that a block follows has no trailing space; webbed#325). Checked against
+`pandoc -f html -t native` (pandoc 3.1.3): one `Plain [outer, Space, text]`, and
+`Para [para]` then a `BulletList`. `nested_list_comment` has no `source.md`: in Markdown the
+comment is raw HTML, a different document. webbed's main emits the expected sequence (raw
+output, compared by hand: this check was not run, as no duck_block_utils build was at hand).
