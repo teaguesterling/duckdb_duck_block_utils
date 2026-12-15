@@ -1,6 +1,6 @@
 site_name: duck_block_utils
 site_description: DuckDB extension for document block manipulation
-site_url: https://duck-block-utils.readthedocs.io/
+site_url: !ENV [READTHEDOCS_CANONICAL_URL, "https://duckdb-duck-block-utils.readthedocs.io/en/latest/"]
 
 repo_name: duckdb_duck_block_utils
 repo_url: https://github.com/teaguesterling/duckdb_duck_block_utils
@@ -33,6 +33,34 @@ theme:
 
 plugins:
   - search
+  - llmstxt:
+      full_output: llms-full.txt
+      # Listed by name: a "*" pattern also matches the excluded folders.
+      sections:
+        Recipes:
+          - "recipes/*.md"
+        Docs:
+          - "index.md"
+          - "UPDATING.md"
+          - "api.md"
+          - "api_reference.md"
+          - "block_builders.md"
+          - "design.md"
+          - "duck_blocks_spec.md"
+          - "examples.md"
+          - "getting_started.md"
+          - "implementation_notes.md"
+          - "inline_builders.md"
+          - "integration.md"
+          - "pandoc_ast_spec.md"
+          - "rendering.md"
+          - "terminal_graphics.md"
+          - "type_functions.md"
+          - "v2_api_design.md"
+
+# Working documents, not for readers.
+exclude_docs: |
+  superpowers/
 
 markdown_extensions:
   - pymdownx.highlight:
@@ -56,6 +84,11 @@ nav:
   - Terminal Rendering: rendering.md
   - Terminal Graphics (Notes): terminal_graphics.md
   - Examples: examples.md
+  - Recipes:
+      - Overview: recipes/index.md
+      - Pull one section: recipes/pull-one-section-from-a-document.md
+      - Render in the terminal: recipes/render-a-document-in-the-terminal.md
+      - Compare two versions: recipes/compare-two-versions-of-a-document.md
   - Integration: integration.md
 
 extra:
