@@ -47,8 +47,14 @@ CASES = [
     # explicit document root, and nothing else may sit there"). #101: a NULL kind at
     # level 0 made duck_blocks_are_valid return NULL-then-true. #102: a level-0 root
     # read as "no previous element", so the jump to level 2 under it was not checked.
-    ("NULL kind at level 0", f"[{blk(t=chr(39)+'document'+chr(39), c='NULL', l='0').replace(chr(39)+'block'+chr(39), 'NULL', 1)}]"),
-    ("level jump 0->2 under a document root", f"[{blk(t=chr(39)+'document'+chr(39), c='NULL', l='0')}, {blk(l='2', o='1')}]"),
+    (
+        "NULL kind at level 0",
+        f"[{blk(t=chr(39)+'document'+chr(39), c='NULL', l='0').replace(chr(39)+'block'+chr(39), 'NULL', 1)}]",
+    ),
+    (
+        "level jump 0->2 under a document root",
+        f"[{blk(t=chr(39)+'document'+chr(39), c='NULL', l='0')}, {blk(l='2', o='1')}]",
+    ),
     ("duplicate element_order", f"[{blk()}, {blk(o='0')}]"),
     ("negative element_order", f"[{blk(o='-1')}]"),
     ("bad kind", f"[{blk(k='thing')}]"),
