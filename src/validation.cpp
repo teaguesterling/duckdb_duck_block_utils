@@ -103,7 +103,10 @@ void ValidationFunctions::DbBlocksValidateFun(DataChunk &args, ExpressionState &
 		vector<Value> errors;
 		std::set<int32_t> seen_orders;
 		// Depth of the previous element, for the descend-by-one rule below.
+		// Level 0 is a real level (the document root), so "no previous element" needs its
+		// own flag: prev_level == 0 would also read as that.
 		int32_t prev_level = 0;
+		bool has_prev_level = false;
 
 		for (auto &block : blocks_list) {
 			if (block.IsNull()) {
@@ -152,7 +155,7 @@ void ValidationFunctions::DbBlocksValidateFun(DataChunk &args, ExpressionState &
 						                               " is below 1; top level is 1, and level 0 is only the document "
 						                               "root: a kind='block' element_type='document' element")));
 						errors.push_back(Value::STRUCT(std::move(error_values)));
-					} else if (prev_level > 0 && lvl > prev_level + 1) {
+					} else if (has_prev_level && lvl > prev_level + 1) {
 						// Depth-first ordering descends one level at a time. A jump means
 						// the parent this element claims is not in the list, so the tree
 						// cannot be reconstructed from level and adjacency.
@@ -188,6 +191,7 @@ void ValidationFunctions::DbBlocksValidateFun(DataChunk &args, ExpressionState &
 						errors.push_back(Value::STRUCT(std::move(error_values)));
 					}
 					prev_level = lvl;
+					has_prev_level = true;
 				}
 			}
 
