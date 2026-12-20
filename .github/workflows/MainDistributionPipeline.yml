@@ -436,8 +436,8 @@ jobs:
       - name: Place the shell and the extension where the check looks
         run: |
           mkdir -p build/release/extension/duck_block_utils
-          curl -fsSL -o cli.zip https://github.com/duckdb/duckdb/releases/download/v2.0.1/duckdb_cli-linux-amd64.zip
-          unzip -q cli.zip -d build/release
+          curl -fsSL -o cli.tar.gz https://github.com/duckdb/duckdb/releases/download/v2.0.1/duckdb-cli-linux-amd64.tar.gz
+          tar -xzf cli.tar.gz -C build/release
           ext=$(find art -name 'duck_block_utils.duckdb_extension' | head -n1)
           test -n "$ext"
           cp "$ext" build/release/extension/duck_block_utils/
