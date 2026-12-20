@@ -43,6 +43,18 @@ CASES = [
     ("level 0", f"[{blk(l='0')}]"),
     ("NULL level", f"[{blk(l='NULL')}]"),
     ("level jump 1->3", f"[{blk(t=chr(39)+'div'+chr(39), c='NULL')}, {blk(l='3', o='1')}]"),
+    # Level 0 is the document root and only that shape (spec: "Level 0 is the OPTIONAL
+    # explicit document root, and nothing else may sit there"). #101: a NULL kind at
+    # level 0 made duck_blocks_are_valid return NULL-then-true. #102: a level-0 root
+    # read as "no previous element", so the jump to level 2 under it was not checked.
+    (
+        "NULL kind at level 0",
+        f"[{blk(t=chr(39)+'document'+chr(39), c='NULL', l='0').replace(chr(39)+'block'+chr(39), 'NULL', 1)}]",
+    ),
+    (
+        "level jump 0->2 under a document root",
+        f"[{blk(t=chr(39)+'document'+chr(39), c='NULL', l='0')}, {blk(l='2', o='1')}]",
+    ),
     ("duplicate element_order", f"[{blk()}, {blk(o='0')}]"),
     ("negative element_order", f"[{blk(o='-1')}]"),
     ("bad kind", f"[{blk(k='thing')}]"),
@@ -70,6 +82,11 @@ CASES = [
         "{'kind':'block','element_type':'list_item','content':'i','level':4,'encoding':'text','attributes':MAP{},'element_order':4}::duck_block]",
     ),
 ]
+
+
+# Cases whose VERDICT is pinned, not only the agreement. Two implementations that both
+# return true for these would still agree, so equality alone cannot catch #101 coming back.
+MUST_BE_INVALID = ("NULL kind at level 0", "level jump 0->2 under a document root")
 
 
 def skip(reason: str) -> int:
@@ -475,6 +492,10 @@ def main() -> int:
     failed = False
     for row in rows:
         name, ext, mac = (p.strip() for p in row.split("|"))
+        if name in MUST_BE_INVALID and (ext, mac) != ("false", "false"):
+            failed = True
+            print(f"\nFAIL: `{name}` must be invalid in both: extension says {ext}, macro says {mac}.")
+            continue
         if ext == mac:
             continue
         failed = True
@@ -483,6 +504,10 @@ def main() -> int:
         print("      macro is the only conformance they can run. A disagreement means one class")
         print("      of consumer is being told the opposite of the other. Fix whichever is")
         print("      wrong; do not leave them to drift.")
+    seen = {r.split("|")[0].strip() for r in rows}
+    if not set(MUST_BE_INVALID) <= seen:
+        print("\nFAIL: a case with a pinned verdict is missing from the corpus.")
+        return 1
     if not failed:
         print(
             f"  {len(CASES)} cases agree, including {sum(1 for n, _ in CASES if n.startswith('reader:'))} "

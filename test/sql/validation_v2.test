@@ -1126,3 +1126,19 @@ SELECT array_to_string(list_transform(duck_blocks_normalize([
 ]), lambda b: b.element_order || ':' || b.element_type), ' ');
 ----
 0:list_item 9:paragraph
+
+# A level-0 document root is a real level, not "no previous element": the jump to level 2
+# under it is an error, as it is for a jump from any other level (#102).
+query I
+SELECT (duck_blocks_validate([
+    {'kind':'block','element_type':'document','content':NULL,'level':0,'encoding':'text','attributes':MAP{},'element_order':0}::duck_block,
+    {'kind':'block','element_type':'paragraph','content':'x','level':2,'encoding':'text','attributes':MAP{},'element_order':1}::duck_block])).valid;
+----
+false
+
+query I
+SELECT (duck_blocks_validate([
+    {'kind':'block','element_type':'document','content':NULL,'level':0,'encoding':'text','attributes':MAP{},'element_order':0}::duck_block,
+    {'kind':'block','element_type':'paragraph','content':'x','level':1,'encoding':'text','attributes':MAP{},'element_order':1}::duck_block])).valid;
+----
+true

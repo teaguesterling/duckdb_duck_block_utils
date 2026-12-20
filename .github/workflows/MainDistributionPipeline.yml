@@ -395,8 +395,9 @@ jobs:
   #
   # check_conformance_macro.py is the better comparison -- it runs the real extension
   # against the real macros, so it sees RULE divergence and not just missing names --
-  # but it needs a built extension and is one of the guards #58 reports as unrun. This
-  # one needs no build, no network and no DuckDB: two text files and a set comparison.
+  # but it needs a built extension. It runs below, in conformance-macro, against the
+  # linux_amd64 binary of the shipping leg. This job needs no build, no network and no
+  # DuckDB: two text files and a set comparison.
   # There is no reason for it not to run on every push, which is the whole argument.
   #
   # BOTH ANSWERS PINNED before wiring it: --self-test mutates the pair in memory three
@@ -415,3 +416,33 @@ jobs:
         run: python3 test/check_conformance_types.py --self-test
       - name: Header and macros agree
         run: python3 test/check_conformance_types.py
+
+  # THE #101 / #102 GUARD, run for real. The shipping leg's linux_amd64 extension is
+  # LOADed into the stock v2.0.1 shell (the same release the leg builds) and the macros
+  # consumers copy are compared with duck_blocks_validate(). DUCK_BLOCK_CHECKS_STRICT
+  # makes a missing binary a failure, not a skip. Read the `cases agree` line in the log.
+  conformance-macro:
+    name: Conformance macros agree with the built validator
+    needs: duckdb-stable-build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: duck_block_utils-v2.0.1-extension-linux_amd64
+          path: art
+      - name: Place the shell and the extension where the check looks
+        run: |
+          mkdir -p build/release/extension/duck_block_utils
+          curl -fsSL -o cli.tar.gz https://github.com/duckdb/duckdb/releases/download/v2.0.1/duckdb-cli-linux-amd64.tar.gz
+          tar -xzf cli.tar.gz -C build/release
+          ext=$(find art -name 'duck_block_utils.duckdb_extension' | head -n1)
+          test -n "$ext"
+          cp "$ext" build/release/extension/duck_block_utils/
+          build/release/duckdb --version
+      - name: Macros agree with the extension
+        env:
+          DUCK_BLOCK_CHECKS_STRICT: '1'
+        run: python3 test/check_conformance_macro.py

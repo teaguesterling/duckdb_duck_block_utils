@@ -96,7 +96,7 @@ CREATE OR REPLACE MACRO duck_block_is_valid(elem) AS (
     -- neither arm below admits one.
     AND (
         elem.level >= 1
-        OR (elem.level = 0 AND elem.kind = 'block' AND elem.element_type = 'document')
+        OR coalesce(elem.level = 0 AND elem.kind = 'block' AND elem.element_type = 'document', false)
     )
     AND elem.element_order IS NOT NULL
     AND elem.element_order >= 0
