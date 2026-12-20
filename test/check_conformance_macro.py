@@ -84,6 +84,11 @@ CASES = [
 ]
 
 
+# Cases whose VERDICT is pinned, not only the agreement. Two implementations that both
+# return true for these would still agree, so equality alone cannot catch #101 coming back.
+MUST_BE_INVALID = ("NULL kind at level 0", "level jump 0->2 under a document root")
+
+
 def skip(reason: str) -> int:
     if os.environ.get("DUCK_BLOCK_CHECKS_STRICT") == "1":
         print(f"FAIL: {reason}")
@@ -487,6 +492,10 @@ def main() -> int:
     failed = False
     for row in rows:
         name, ext, mac = (p.strip() for p in row.split("|"))
+        if name in MUST_BE_INVALID and (ext, mac) != ("false", "false"):
+            failed = True
+            print(f"\nFAIL: `{name}` must be invalid in both: extension says {ext}, macro says {mac}.")
+            continue
         if ext == mac:
             continue
         failed = True
@@ -495,6 +504,10 @@ def main() -> int:
         print("      macro is the only conformance they can run. A disagreement means one class")
         print("      of consumer is being told the opposite of the other. Fix whichever is")
         print("      wrong; do not leave them to drift.")
+    seen = {r.split("|")[0].strip() for r in rows}
+    if not set(MUST_BE_INVALID) <= seen:
+        print("\nFAIL: a case with a pinned verdict is missing from the corpus.")
+        return 1
     if not failed:
         print(
             f"  {len(CASES)} cases agree, including {sum(1 for n, _ in CASES if n.startswith('reader:'))} "
