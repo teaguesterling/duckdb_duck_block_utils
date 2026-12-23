@@ -1,0 +1,36 @@
+# name: test/sql/footnote_body_once.test
+# description: a footnote body that an inline note already carries prints once (#76)
+# group: [sql]
+
+require duck_block_utils
+
+require json
+
+# Why this matters: panduck emits a footnote as an inline `note` (the anchor, carrying
+# the body text) plus a `div` with source_type='footnote' and the same id (the body).
+# Printing both shows the footnote words twice. A citation body, and a footnote body
+# that no note references, are the only carrier of their words and stay.
+
+statement ok
+CREATE TEMP TABLE fn AS SELECT [
+  {'kind':'block','element_type':'paragraph','content':'','level':1,'encoding':'text','attributes':MAP{},'element_order':1}::duck_block,
+  {'kind':'inline','element_type':'text','content':'Text with a note ','level':2,'encoding':'text','attributes':MAP{},'element_order':2}::duck_block,
+  {'kind':'inline','element_type':'note','content':'The footnote body.','level':2,'encoding':'text','attributes':MAP{'id':'1'},'element_order':3}::duck_block,
+  {'kind':'block','element_type':'div','content':'','level':1,'encoding':'text','attributes':MAP{'source_type':'footnote','id':'1'},'element_order':4}::duck_block,
+  {'kind':'block','element_type':'paragraph','content':'The footnote body.','level':2,'encoding':'text','attributes':MAP{},'element_order':5}::duck_block,
+  {'kind':'block','element_type':'div','content':'','level':1,'encoding':'text','attributes':MAP{'source_type':'citation','id':'CIT2002'},'element_order':6}::duck_block,
+  {'kind':'block','element_type':'paragraph','content':'The citation body.','level':2,'encoding':'text','attributes':MAP{},'element_order':7}::duck_block,
+  {'kind':'block','element_type':'div','content':'','level':1,'encoding':'text','attributes':MAP{'source_type':'footnote','id':'9'},'element_order':8}::duck_block,
+  {'kind':'block','element_type':'paragraph','content':'Orphan footnote body.','level':2,'encoding':'text','attributes':MAP{},'element_order':9}::duck_block
+] AS l;
+
+# Newlines shown as | because a blank line ends a result block.
+query T
+SELECT replace(duck_blocks_to_text(l), chr(10), '|') FROM fn;
+----
+Text with a note The footnote body.||The citation body.||Orphan footnote body.
+
+query T
+SELECT replace(regexp_replace(duck_blocks_render_ansi(l), chr(27) || '\[[0-9;]*m', '', 'g'), chr(10), '|') FROM fn;
+----
+Text with a note The footnote body.||The citation body.||Orphan footnote body.
