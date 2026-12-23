@@ -9,6 +9,7 @@
 #include <map>
 #include <unordered_map>
 #include <functional>
+#include <set>
 
 namespace duckdb {
 
@@ -176,9 +177,33 @@ static string TableJsonToText(const string &json, const string &separator) {
 	return out;
 }
 
+// The ids of the inline `note` anchors in a document. A note carries its own body text, so a
+// `div` with source_type='footnote' and the same id is that body printed a second time (#76).
+static std::set<string> NoteIds(const vector<Value> &blocks_list) {
+	std::set<string> ids;
+	for (auto &b : blocks_list) {
+		if (b.IsNull() || GetElementStringField(b, BlockTypes::KIND_IDX) != BlockTypes::KIND_INLINE ||
+		    GetElementStringField(b, BlockTypes::ELEMENT_TYPE_IDX) != BlockTypes::INLINE_NOTE) {
+			continue;
+		}
+		auto id = GetElementAttribute(b, BlockTypes::ATTR_ID);
+		if (!id.empty()) {
+			ids.insert(id);
+		}
+	}
+	return ids;
+}
+
+static bool IsReferencedFootnoteBody(const Value &block, const std::set<string> &note_ids) {
+	return GetElementStringField(block, BlockTypes::ELEMENT_TYPE_IDX) == BlockTypes::TYPE_DIV &&
+	       GetElementAttribute(block, BlockTypes::ATTR_SOURCE_TYPE) == "footnote" &&
+	       note_ids.count(GetElementAttribute(block, BlockTypes::ATTR_ID)) > 0;
+}
+
 static string BlocksToText(const vector<Value> &blocks_list, const string &separator) {
 	string text_content;
 	bool first = true;
+	const auto note_ids = NoteIds(blocks_list);
 
 	idx_t i = 0;
 	while (i < blocks_list.size()) {
@@ -217,7 +242,8 @@ static string BlocksToText(const vector<Value> &blocks_list, const string &separ
 		// value row's. Skipping only the row itself would render them, and
 		// duck_blocks_body would not: the two must agree.
 		if (kind != BlockTypes::KIND_BLOCK ||
-		    GetElementStringField(block, BlockTypes::ELEMENT_TYPE_IDX) == BlockTypes::TYPE_METADATA) {
+		    GetElementStringField(block, BlockTypes::ELEMENT_TYPE_IDX) == BlockTypes::TYPE_METADATA ||
+		    IsReferencedFootnoteBody(block, note_ids)) {
 			// LEVEL-SCOPED skip: consume this element and everything nested deeper
 			// than it. The container rule from the spec -- children follow at
 			// level+1, the container ends at the first element back at its own

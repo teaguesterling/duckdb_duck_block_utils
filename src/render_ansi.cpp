@@ -6,6 +6,7 @@
 #include "utf8proc_wrapper.hpp"
 
 #include <cstdlib>
+#include <set>
 
 #if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
 #include <fcntl.h>
@@ -957,6 +958,23 @@ static void RenderImage(const Value &block, const string &content, const ThemePa
 	lines.push_back(Sgr(theme.dim) + "[image: " + alt + "]" + (src.empty() ? "" : " (" + src + ")") + RESET);
 }
 
+// A footnote body (`div`, source_type='footnote') whose id matches an inline `note` is that
+// note's text printed a second time: the note anchor already carries it (#76).
+static std::set<string> NoteIds(const vector<Value> &blocks_list) {
+	std::set<string> ids;
+	for (auto &b : blocks_list) {
+		if (b.IsNull() || GetStringField(b, BlockTypes::KIND_IDX) != BlockTypes::KIND_INLINE ||
+		    GetStringField(b, BlockTypes::ELEMENT_TYPE_IDX) != BlockTypes::INLINE_NOTE) {
+			continue;
+		}
+		auto id = GetAttribute(b, BlockTypes::ATTR_ID);
+		if (!id.empty()) {
+			ids.insert(id);
+		}
+	}
+	return ids;
+}
+
 // Render one document; returns empty string for empty/inline-only input
 // Does the container at `idx` own block children? Distinguishes the structural
 // shape from the builder shape, which carries its text directly.
@@ -1001,6 +1019,7 @@ static string RenderDocument(const Value &blocks_val, size_t width, const ThemeP
 		int number;
 	};
 	vector<ActiveList> list_stack;
+	const auto note_ids = NoteIds(blocks_list);
 	while (bi < blocks_list.size()) {
 		auto &block = blocks_list[bi];
 		if (block.IsNull()) {
@@ -1027,6 +1046,17 @@ static string RenderDocument(const Value &blocks_val, size_t width, const ThemeP
 				if (GetDepth(child) <= scope) {
 					break;
 				}
+				bi++;
+			}
+			continue;
+		}
+		// A referenced footnote body prints once, in its note; skip it and its children.
+		if (GetStringField(block, BlockTypes::ELEMENT_TYPE_IDX) == BlockTypes::TYPE_DIV &&
+		    GetAttribute(block, BlockTypes::ATTR_SOURCE_TYPE) == "footnote" &&
+		    note_ids.count(GetAttribute(block, BlockTypes::ATTR_ID)) > 0) {
+			const int scope = GetDepth(block);
+			bi++;
+			while (bi < blocks_list.size() && (blocks_list[bi].IsNull() || GetDepth(blocks_list[bi]) > scope)) {
 				bi++;
 			}
 			continue;
