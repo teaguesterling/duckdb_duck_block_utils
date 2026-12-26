@@ -306,7 +306,10 @@ def main() -> int:
     skipped = []
     measured = []  # (name, root, rel) for the shadow scan
     checked = 0
-    print(f"Reading each consumer at {REF}" + (" (fetched first, STRICT)" if STRICT else " (NOT fetched: the ref may be stale; see its date)"))
+    print(
+        f"Reading each consumer at {REF}"
+        + (" (fetched first, STRICT)" if STRICT else " (NOT fetched: the ref may be stale; see its date)")
+    )
     for name, rel in sorted(CONSUMERS.items()):
         root = find_root(name)
         if root is None:
