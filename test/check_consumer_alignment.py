@@ -22,12 +22,19 @@ THE THREE DRIFTS, in ascending order of how badly they fail:
               silently stops matching. Nothing in C++ catches it -- not vendoring, not
               a submodule pin. Only this comparison does.
 
-Skips when a consumer's checkout is not present, which is the normal case in CI. A
-skip says SKIP, never OK -- the absence of a repo is not evidence of alignment.
+Each consumer is read at a git ref, never from its working tree: a working tree is
+whatever branch happens to be checked out on whichever host runs this, and two runs an
+hour apart gave different answers. The ref is `origin/main`; set DUCK_BLOCK_CONSUMER_REF
+to name another (a branch, a tag, `HEAD`). `git fetch` in a consumer first to compare
+against its latest main. A consumer is found flat (`<root>/<name>`) or in the worktree
+layout (`<root>/<name>/main`).
+
+Skips when a consumer's checkout, the ref, or the vendored header is not present, which is
+the normal case in CI. A skip says SKIP, never OK -- the absence of a repo is not evidence
+of alignment. Under DUCK_BLOCK_CHECKS_STRICT=1 a skip is a failure (`make check-strict`).
 """
 
 import os
-import pathlib
 import re
 import subprocess
 import sys
@@ -214,56 +221,75 @@ def provenance_problems(text, got, v, superseded):
     return problems
 
 
-def find(name, rel):
-    for root in SEARCH_ROOTS:
-        p = root / name / rel
-        if p.exists():
-            return p
+# A skipped check reports success, which is how a guard quietly stops guarding. Locally a
+# skip is right: a dev without the sibling checkouts should not be blocked. For a release
+# it is not, because that is where the guarantee is supposed to hold. Same switch as the
+# other checks: DUCK_BLOCK_CHECKS_STRICT=1.
+STRICT = os.environ.get("DUCK_BLOCK_CHECKS_STRICT") == "1"
+REF = os.environ.get("DUCK_BLOCK_CONSUMER_REF") or "origin/main"
+
+
+def skip(reason: str) -> int:
+    if STRICT:
+        print(f"FAIL: {reason}")
+        print("      DUCK_BLOCK_CHECKS_STRICT=1 is set, so a skipped check is a failed check.")
+        return 1
+    print(f"SKIP: {reason}")
+    return 0
+
+
+def git(root, *args):
+    """Raw stdout bytes of `git -C root <args>`, or None on any failure."""
+    try:
+        p = subprocess.run(["git", "-C", str(root), *args], capture_output=True)
+    except OSError:
+        return None
+    return p.stdout if p.returncode == 0 else None
+
+
+def fetch_ref(root):
+    """Under STRICT: fetch REF's remote so the gate reads the latest main. Returns None on
+    success, else the git error text. FETCH ONLY -- never pull, merge, reset or checkout in a
+    consumer, whose working tree belongs to another session."""
+    remote, _, branch = REF.partition("/")
+    if not branch:
+        return None  # a tag, HEAD or a bare branch name: not a remote-tracking ref, nothing to fetch
+    try:
+        p = subprocess.run(["git", "-C", str(root), "fetch", "--quiet", remote, branch], capture_output=True, text=True)
+    except OSError as e:
+        return str(e)
+    return None if p.returncode == 0 else (p.stderr.strip() or f"git fetch exited {p.returncode}")
+
+
+def ref_date(root):
+    """Commit date (YYYY-MM-DD) of REF, so a reader sees how old the ref is."""
+    out = git(root, "log", "-1", "--format=%cs", REF)
+    return out.decode().strip() if out else "unknown date"
+
+
+def find_root(name):
+    """The consumer's git checkout: the worktree layout (`<name>/main`) first, else flat."""
+    for r in SEARCH_ROOTS:
+        for cand in (r / name / "main", r / name):
+            if (cand / ".git").exists():
+                return cand
     return None
 
 
-def repo_ref(repo_root):
-    """branch@sha of a consumer checkout, or None.
-
-    THE SUBJECT OF THIS CHECK IS A WORKING TREE, not a project. webbed reported as
-    out of alignment on 2026-09-01 because their checkout was sitting on a docs
-    branch where the vendored header does not exist -- the vendoring lives on
-    `duck_block_bump`. The measurement was correct about the directory and wrong
-    about the thing anyone cared about, and a red that names no ref cannot be told
-    apart from a real disagreement.
-    """
-    try:
-        br = subprocess.run(["git", "-C", str(repo_root), "branch", "--show-current"], capture_output=True, text=True)
-        sha = subprocess.run(
-            ["git", "-C", str(repo_root), "rev-parse", "--short", "HEAD"], capture_output=True, text=True
-        )
-        if br.returncode or sha.returncode:
-            return None
-        return f"{br.stdout.strip() or 'DETACHED'}@{sha.stdout.strip()}"
-    except OSError:
-        return None
+def ref_sha(root):
+    """Short sha of REF in the checkout, or None if the ref does not exist there."""
+    out = git(root, "rev-parse", "--verify", "--quiet", "--short", f"{REF}^{{commit}}")
+    return out.decode().strip() if out else None
 
 
-def branches_with(repo_root, rel):
-    """Local branches whose tree contains `rel`, so an absence can name where it lives."""
-    try:
-        out = subprocess.run(
-            ["git", "-C", str(repo_root), "for-each-ref", "--format=%(refname:short)", "refs/heads"],
-            capture_output=True,
-            text=True,
-        )
-        if out.returncode:
-            return []
-        found = []
-        for br in out.stdout.split():
-            ls = subprocess.run(
-                ["git", "-C", str(repo_root), "ls-tree", "-r", "--name-only", br], capture_output=True, text=True
-            )
-            if ls.returncode == 0 and any(line.endswith(rel) for line in ls.stdout.splitlines()):
-                found.append(br)
-        return found
-    except OSError:
-        return []
+def read_at_ref(root, rel):
+    """File bytes at REF, or None. BYTES: keep CR, see header_at."""
+    return git(root, "show", f"{REF}:{rel}")
+
+
+def hpp_paths_at_ref(root):
+    out = git(root, "ls-tree", "-r", "--name-only", REF)
+    return [x for x in out.decode(errors="replace").splitlines() if x.endswith(".hpp")] if out else []
 
 
 def main() -> int:
@@ -277,25 +303,39 @@ def main() -> int:
 
     drifted = []
     behind_names = []
+    skipped = []
+    measured = []  # (name, root, rel) for the shadow scan
     checked = 0
+    print(
+        f"Reading each consumer at {REF}"
+        + (" (fetched first, STRICT)" if STRICT else " (NOT fetched: the ref may be stale; see its date)")
+    )
     for name, rel in sorted(CONSUMERS.items()):
-        path = find(name, rel)
-        # The checkout the header was FOUND in, not REPO.parent: with DUCK_BLOCK_CONSUMER_ROOT
-        # set, REPO.parent / name is a different working tree, so the label named the sibling
-        # checkout while the constants came from the override (a generated fixture labelled
-        # main@12547c8; a fresh clone labelled None). Same lookup as the shadow scan below.
-        root = next((r / name for r in SEARCH_ROOTS if (r / name).exists()), None)
-        ref = repo_ref(root) if root else None
-        if path is None:
-            where = branches_with(root, pathlib.Path(rel).name) if root else []
-            if where:
-                print(f"  SKIP {name} [{ref}] -- vendored header not on this branch;" f" it is on {', '.join(where)}")
-                print("       Checked out elsewhere is not drift. Re-run with that branch checked out.")
-            else:
-                print(f"  SKIP {name} -- no checkout here (absence is not alignment)")
+        root = find_root(name)
+        if root is None:
+            print(f"  SKIP {name} -- no checkout here (absence is not alignment)")
+            skipped.append(name)
+            continue
+        if STRICT:
+            err = fetch_ref(root)
+            if err:
+                drifted.append(f"{name} (fetch failed)")
+                print(f"  FAIL {name} -- git fetch of {REF} failed under STRICT: {err}")
+                continue
+        sha = ref_sha(root)
+        if sha is None:
+            print(f"  SKIP {name} -- {REF} is not a ref in {root} (git fetch there, or set DUCK_BLOCK_CONSUMER_REF)")
+            skipped.append(name)
+            continue
+        ref = f"{REF}@{sha} {ref_date(root)}"
+        raw = read_at_ref(root, rel)
+        if raw is None:
+            print(f"  SKIP {name} [{ref}] -- vendored header {rel} is not at {REF}")
+            skipped.append(name)
             continue
         checked += 1
-        text = path.read_bytes().decode("utf-8", errors="replace")  # bytes: keep CR, see header_at
+        text = raw.decode("utf-8", errors="replace")
+        measured.append((name, root, rel))
         got = constants(text)
         v = spec_version(text)
 
@@ -360,7 +400,7 @@ def main() -> int:
             continue
 
         drifted.append(name)
-        print(f"\n  DRIFT {name} -- SPEC_VERSION {v}, {len(got)} constants")
+        print(f"\n  DRIFT {name} [{ref}] -- SPEC_VERSION {v}, {len(got)} constants")
         for pr in prov:
             print(f"        PROVENANCE: {pr}")
         if on_old_line:
@@ -403,42 +443,22 @@ def main() -> int:
     # FILE CAN BE DEFEATED BY A SECOND DECLARATION SOMEWHERE IT DOES NOT LOOK. Their
     # suggested signal needs no C++ parsing -- a name in a consumer header that is not
     # the vendored copy, which also exists in canonical -- so that is what this does.
-    for name, rel in sorted(CONSUMERS.items()):
-        root = None
-        for r in SEARCH_ROOTS:
-            if (r / name).is_dir():
-                root = r / name
-                break
-        if root is None:
-            continue
-        vendored = (root / rel).resolve()
-        # A SHADOW IS ONLY A SHADOW IF THE VENDORED HEADER IS THERE TO BE SHADOWED.
-        # With it absent, every constant in the consumer's own headers looks like a
-        # redeclaration of it -- which is how webbed's PRE-vendoring duck_block_types.hpp
-        # reported 34 shadows while sitting on a docs branch. Unmeasured, not clean, and
-        # not a failure: reported so the difference is visible.
-        if not vendored.exists():
-            ref = repo_ref(root)
-            print(f"\n  UNMEASURED {name} [{ref}] -- shadow scan needs the vendored header,")
-            print("        and this branch does not have it. A consumer's own headers are not")
-            print("        shadows of something that is not there.")
-            continue
+    for name, root, rel in measured:
         shadows = []
-        for hdr in sorted(root.rglob("*.hpp")):
-            if hdr.resolve() == vendored or "/duckdb/" in str(hdr):
+        for hdr in hpp_paths_at_ref(root):
+            if hdr == rel or "/duckdb/" in f"/{hdr}":
                 continue
-            # A COPY of the vendored header is not a shadow, and neither is anything inside a
-            # nested git worktree or submodule: sitting_duck keeps worktrees under trees/, and
-            # the scan walked into one and counted a whole second vendored header as 95
-            # "redeclarations" (2026-09-15). A shadow is a declaration in the consumer's OWN
-            # code that competes with the vendored copy.
-            if hdr.name == vendored.name:
+            # A COPY of the vendored header is not a shadow. Neither is anything inside a nested
+            # git worktree or submodule: sitting_duck keeps worktrees under trees/, and a
+            # working-tree walk went into one and counted a whole second vendored header as 95
+            # "redeclarations" (2026-09-15). Listing a ref's tree cannot do that: a submodule is
+            # one entry and an untracked worktree is absent. A shadow is a declaration in the
+            # consumer's OWN code that competes with the vendored copy.
+            if Path(hdr).name == Path(rel).name:
                 continue
-            if any((d / ".git").exists() for d in hdr.relative_to(root).parents if str(d) != "." for d in [root / d]):
-                continue
-            local = constants(hdr.read_text(errors="ignore"))
+            local = constants((read_at_ref(root, hdr) or b"").decode("utf-8", errors="ignore"))
             for k in sorted(set(local) & set(canon)):
-                shadows.append((hdr.relative_to(root), k, local[k], canon[k]))
+                shadows.append((hdr, k, local[k], canon[k]))
         if shadows:
             drifted.append(f"{name} (shadowed)")
             print(f"\n  SHADOWED {name} -- {len(shadows)} constant(s) redeclared outside the vendored header")
@@ -450,9 +470,10 @@ def main() -> int:
             print("        unexplained behaviour change several commits later, with the deletion")
             print("        no longer an obvious suspect.")
 
+    if skipped:
+        print(f"\n  {len(skipped)} consumer(s) not measured: {', '.join(skipped)}")
     if not checked:
-        print("  no consumer checkouts found -- nothing verified")
-        return 0
+        return skip("no consumer could be read at " + REF + " -- nothing verified")
     if drifted:
         print(f"\nFAIL: {len(drifted)} consumer(s) out of alignment: {', '.join(drifted)}")
         print("      This repo owns the format; a consumer disagreeing with it is the")
@@ -463,7 +484,9 @@ def main() -> int:
             f"OK: {checked} consumer checkout(s) pass; {len(behind_names)} BEHIND on an older minor"
             f" ({', '.join(behind_names)}), which is allowed: re-vendor when a newer constant is needed."
         )
-        return 0
+        return skip(f"{len(skipped)} consumer(s) not measured: {', '.join(skipped)}") if skipped and STRICT else 0
+    if skipped and STRICT:
+        return skip(f"{len(skipped)} consumer(s) not measured: {', '.join(skipped)}")
     print(f"OK: all {checked} consumer checkouts agree by name and value.")
     return 0
 
