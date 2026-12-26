@@ -247,6 +247,26 @@ def git(root, *args):
     return p.stdout if p.returncode == 0 else None
 
 
+def fetch_ref(root):
+    """Under STRICT: fetch REF's remote so the gate reads the latest main. Returns None on
+    success, else the git error text. FETCH ONLY -- never pull, merge, reset or checkout in a
+    consumer, whose working tree belongs to another session."""
+    remote, _, branch = REF.partition("/")
+    if not branch:
+        return None  # a tag, HEAD or a bare branch name: not a remote-tracking ref, nothing to fetch
+    try:
+        p = subprocess.run(["git", "-C", str(root), "fetch", "--quiet", remote, branch], capture_output=True, text=True)
+    except OSError as e:
+        return str(e)
+    return None if p.returncode == 0 else (p.stderr.strip() or f"git fetch exited {p.returncode}")
+
+
+def ref_date(root):
+    """Commit date (YYYY-MM-DD) of REF, so a reader sees how old the ref is."""
+    out = git(root, "log", "-1", "--format=%cs", REF)
+    return out.decode().strip() if out else "unknown date"
+
+
 def find_root(name):
     """The consumer's git checkout: the worktree layout (`<name>/main`) first, else flat."""
     for r in SEARCH_ROOTS:
@@ -286,19 +306,25 @@ def main() -> int:
     skipped = []
     measured = []  # (name, root, rel) for the shadow scan
     checked = 0
-    print(f"Reading each consumer at {REF}")
+    print(f"Reading each consumer at {REF}" + (" (fetched first, STRICT)" if STRICT else " (NOT fetched: the ref may be stale; see its date)"))
     for name, rel in sorted(CONSUMERS.items()):
         root = find_root(name)
         if root is None:
             print(f"  SKIP {name} -- no checkout here (absence is not alignment)")
             skipped.append(name)
             continue
+        if STRICT:
+            err = fetch_ref(root)
+            if err:
+                drifted.append(f"{name} (fetch failed)")
+                print(f"  FAIL {name} -- git fetch of {REF} failed under STRICT: {err}")
+                continue
         sha = ref_sha(root)
         if sha is None:
             print(f"  SKIP {name} -- {REF} is not a ref in {root} (git fetch there, or set DUCK_BLOCK_CONSUMER_REF)")
             skipped.append(name)
             continue
-        ref = f"{REF}@{sha}"
+        ref = f"{REF}@{sha} {ref_date(root)}"
         raw = read_at_ref(root, rel)
         if raw is None:
             print(f"  SKIP {name} [{ref}] -- vendored header {rel} is not at {REF}")
@@ -371,7 +397,7 @@ def main() -> int:
             continue
 
         drifted.append(name)
-        print(f"\n  DRIFT {name} -- SPEC_VERSION {v}, {len(got)} constants")
+        print(f"\n  DRIFT {name} [{ref}] -- SPEC_VERSION {v}, {len(got)} constants")
         for pr in prov:
             print(f"        PROVENANCE: {pr}")
         if on_old_line:

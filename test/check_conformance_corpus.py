@@ -95,7 +95,10 @@ def parse_json_rows(out):
         if out.strip():
             raise RuntimeError(f"no JSON in the CLI output: {out.strip()[:300]}")
         return []
-    return json.JSONDecoder().raw_decode("".join(lines[start:]))[0]
+    try:
+        return json.JSONDecoder().raw_decode("".join(lines[start:]))[0]
+    except json.JSONDecodeError:
+        raise RuntimeError(f"no JSON in the CLI output: {out.strip()[:300]}") from None
 
 
 def run_sql(cli, extdir, sql):
@@ -205,6 +208,7 @@ def main():
     write_for = sys.argv[2] if len(sys.argv) == 3 and sys.argv[1] == "--write-expected" else None
     failed = False
     measured = 0
+    skipped = []
     with tempfile.TemporaryDirectory() as extdir:
         try:
             utils = run_sql(cli, extdir, f"{utils_load_sql()} SELECT duck_block_spec_version() AS v;")[0]["v"]
@@ -225,9 +229,11 @@ def main():
                 ver = producer_version(cli, extdir, name, p["install"])
             except RuntimeError as e:
                 print(f"SKIP {name}: not installable here ({str(e)[:80]})")
+                skipped.append(name)
                 continue
             if not ver:
                 print(f"SKIP {name}: not installed (absence is not conformance)")
+                skipped.append(name)
                 continue
             print(f"Checking {name} {ver}")
             measured += 1
@@ -294,6 +300,11 @@ def main():
         return 1
     if not measured:
         return skip("no producer was measured, so nothing was compared with the corpus")
+    if skipped:
+        # Under STRICT a skipped producer is a failed check (gate 8 does the same); unset, the
+        # measured producers still pass and the skip stays visible.
+        if skip(f"{len(skipped)} producer(s) not measured: {', '.join(skipped)}"):
+            return 1
     print("OK: every installed producer agrees with the corpus")
     return 0
 
