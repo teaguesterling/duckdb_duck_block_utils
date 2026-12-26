@@ -24,7 +24,16 @@ filter on kind").
 
 Measures the INSTALLED community build of each producer in a clean extension
 directory: what users get, not a working tree. Skips (never OK) when the duckdb CLI or
-a producer is not installable here -- absence is not conformance.
+a producer is not installable here -- absence is not conformance. When no producer was
+measured it prints SKIP, not OK. Under DUCK_BLOCK_CHECKS_STRICT=1 (`make check-strict`)
+every skip, and "no producer ran", is a failure.
+
+To measure a local build of this extension, build it (release) so that
+build/release/extension/duck_block_utils/duck_block_utils.duckdb_extension exists, and run
+with OVERRIDE_GIT_DESCRIBE=v2.0.1 in the environment of the build: at the DuckDB pin a
+local build is stamped with the commit, not the release tag, and the release CLI refuses
+to load it. The CLI is run with -no-agent so that AI_AGENT / CLAUDECODE do not turn its
+JSON into agent text.
 
   python3 test/check_conformance_corpus.py                  # check
   python3 test/check_conformance_corpus.py --write-expected markdown
@@ -33,6 +42,8 @@ a producer is not installable here -- absence is not conformance.
 """
 
 import json
+import os
+import re
 import shutil
 import subprocess
 import sys
@@ -63,12 +74,36 @@ def utils_load_sql():
     return "INSTALL duck_block_utils FROM community; LOAD duck_block_utils;"
 
 
+# A skipped check reports success, which is how a guard quietly stops guarding. Locally a
+# skip is right; for a release it is not. Same switch as the other checks.
+def skip(reason: str) -> int:
+    if os.environ.get("DUCK_BLOCK_CHECKS_STRICT") == "1":
+        print(f"FAIL: {reason}")
+        print("      DUCK_BLOCK_CHECKS_STRICT=1 is set, so a skipped check is a failed check.")
+        return 1
+    print(f"SKIP: {reason}")
+    return 0
+
+
+def parse_json_rows(out):
+    """The JSON array in the CLI's stdout. `SET extension_directory` prints a deprecation
+    warning on stdout before it -- in colour, ending in a reset code with no newline before
+    the array -- so strip escape codes, then decode from the first line that starts the array."""
+    lines = re.sub(r"\x1b\[[0-9;]*m", "", out).splitlines(keepends=True)
+    start = next((i for i, ln in enumerate(lines) if ln.startswith("[")), None)
+    if start is None:
+        if out.strip():
+            raise RuntimeError(f"no JSON in the CLI output: {out.strip()[:300]}")
+        return []
+    return json.JSONDecoder().raw_decode("".join(lines[start:]))[0]
+
+
 def run_sql(cli, extdir, sql):
-    cmd = [cli, "-unsigned", "-json", "-c", f"SET extension_directory='{extdir}'; {sql}"]
+    cmd = [cli, "-no-agent", "-unsigned", "-json", "-c", f"SET extension_directory='{extdir}'; {sql}"]
     p = subprocess.run(cmd, capture_output=True, text=True)
     if p.returncode != 0:
         raise RuntimeError(p.stderr.strip())
-    return json.loads(p.stdout or "[]")
+    return parse_json_rows(p.stdout)
 
 
 def producer_version(cli, extdir, name, install):
@@ -165,17 +200,17 @@ def first_difference(exp, got):
 def main():
     cli = shutil.which("duckdb")
     if not cli:
-        print("SKIP: no duckdb CLI on PATH (absence is not conformance)")
-        return 0
+        return skip("no duckdb CLI on PATH (absence is not conformance)")
     m = load_manifest()
     write_for = sys.argv[2] if len(sys.argv) == 3 and sys.argv[1] == "--write-expected" else None
     failed = False
+    measured = 0
     with tempfile.TemporaryDirectory() as extdir:
         try:
             utils = run_sql(cli, extdir, f"{utils_load_sql()} SELECT duck_block_spec_version() AS v;")[0]["v"]
         except RuntimeError as e:
-            print(f"SKIP: cannot load duck_block_utils here: {str(e)[:100]}")
-            return 0
+            hint = " (a local build needs OVERRIDE_GIT_DESCRIBE=v2.0.1 at build time)" if LOCAL_UTILS.exists() else ""
+            return skip(f"cannot load duck_block_utils here: {e}{hint}")
         print(f"duck_block_utils spec {utils} ({'local build' if LOCAL_UTILS.exists() else 'community'})")
         print("  structure is compared after duck_blocks_repair; the list rules (element_order from 0, levels)")
         print("  are checked on each producer's RAW output and reported separately")
@@ -195,6 +230,7 @@ def main():
                 print(f"SKIP {name}: not installed (absence is not conformance)")
                 continue
             print(f"Checking {name} {ver}")
+            measured += 1
             kinds, types = set(), set()
             order_failures = {}  # list-rule message -> constructs it appeared on (raw output)
             for cdir in sorted(ROOT.joinpath("corpus").iterdir()):
@@ -253,8 +289,13 @@ def main():
         (ROOT / "manifest.yaml").write_text(yaml.safe_dump(m, sort_keys=False))
         print("manifest updated; REVIEW the expected files against the spec before committing them")
         return 0
-    print("FAIL: producers disagree with the spec" if failed else "OK: every installed producer agrees with the corpus")
-    return 1 if failed else 0
+    if failed:
+        print("FAIL: producers disagree with the spec")
+        return 1
+    if not measured:
+        return skip("no producer was measured, so nothing was compared with the corpus")
+    print("OK: every installed producer agrees with the corpus")
+    return 0
 
 
 if __name__ == "__main__":
